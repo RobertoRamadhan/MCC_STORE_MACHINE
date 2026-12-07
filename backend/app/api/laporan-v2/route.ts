@@ -235,14 +235,14 @@ export async function GET(req: NextRequest) {
     /* ---------- 3. Pemakaian per mesin ---------- */
     if (jenis === 'pemakaian') {
       const res = await range(pool.request()).query(`
-        SELECT ISNULL(NULLIF(LTRIM(RTRIM(r.mesin_area)),''),'Tanpa mesin') AS mesin, r.part_nama, r.jumlah
+        SELECT ISNULL(NULLIF(LTRIM(RTRIM(r.mesin_area)),''),'General Part') AS mesin, r.part_nama, r.jumlah
         FROM PartOutRequests r
         WHERE r.status = 'Approved'
           AND ISNULL(r.approved_at, r.created_at) >= @dari AND ISNULL(r.approved_at, r.created_at) < @sampai`);
       const map: Record<string, { mesin: string; area: string; jumlah_permintaan: number; total_item: number; parts: Record<string, number> }> = {};
-      res.recordset.filter((r: any) => cocokArea(r.mesin === 'Tanpa mesin' ? '' : r.mesin, area)).forEach((r: any) => {
+      res.recordset.filter((r: any) => cocokArea(r.mesin === 'General Part' ? '' : r.mesin, area)).forEach((r: any) => {
         const k = r.mesin;
-        map[k] ??= { mesin: k, area: areaOf(k === 'Tanpa mesin' ? '' : k), jumlah_permintaan: 0, total_item: 0, parts: {} };
+        map[k] ??= { mesin: k, area: areaOf(k === 'General Part' ? '' : k), jumlah_permintaan: 0, total_item: 0, parts: {} };
         map[k].jumlah_permintaan++;
         map[k].total_item += r.jumlah || 0;
         const p = String(r.part_nama || '-').trim();
@@ -307,16 +307,16 @@ export async function GET(req: NextRequest) {
         GROUP BY ISNULL(CAST(r.spare_part_id AS NVARCHAR(20)), N'n:' + LOWER(LTRIM(RTRIM(r.part_nama))))
         ORDER BY SUM(r.jumlah) DESC`)).recordset;
 
-      // Per mesin (dari mesin pemilik part; kalau part belum punya mesin pakai teks area request)
+      // Per mesin (dari mesin pemilik part; untuk General Part pakai teks area request)
       const perMesin = (await qr(`
-        SELECT ${adaJenis ? `ISNULL(mj.nama, ISNULL(NULLIF(LTRIM(RTRIM(LEFT(r.mesin_area, CHARINDEX(N'·', r.mesin_area + N'·') - 1))),''), N'Tanpa mesin'))` : `ISNULL(NULLIF(LTRIM(RTRIM(r.mesin_area)),''), N'Tanpa mesin')`} AS mesin,
+        SELECT ${adaJenis ? `ISNULL(mj.nama, ISNULL(NULLIF(LTRIM(RTRIM(LEFT(r.mesin_area, CHARINDEX(N'·', r.mesin_area + N'·') - 1))),''), N'General Part'))` : `ISNULL(NULLIF(LTRIM(RTRIM(r.mesin_area)),''), N'General Part')`} AS mesin,
                ${adaJenis ? 'MAX(mj.area)' : 'NULL'} AS area, ${adaJenis ? 'MAX(mj.id)' : 'NULL'} AS jenis_id,
                COUNT(*) AS req, SUM(r.jumlah) AS pcs
         FROM PartOutRequests r
         LEFT JOIN SpareParts sp ON sp.id = r.spare_part_id
         ${adaJenis ? 'LEFT JOIN MesinJenis mj ON mj.id = sp.mesin_jenis_id' : ''}
         WHERE r.status='Approved' AND ${tglOut} >= @dari AND ${tglOut} < @sampai
-        GROUP BY ${adaJenis ? `ISNULL(mj.nama, ISNULL(NULLIF(LTRIM(RTRIM(LEFT(r.mesin_area, CHARINDEX(N'·', r.mesin_area + N'·') - 1))),''), N'Tanpa mesin'))` : `ISNULL(NULLIF(LTRIM(RTRIM(r.mesin_area)),''), N'Tanpa mesin')`}
+        GROUP BY ${adaJenis ? `ISNULL(mj.nama, ISNULL(NULLIF(LTRIM(RTRIM(LEFT(r.mesin_area, CHARINDEX(N'·', r.mesin_area + N'·') - 1))),''), N'General Part'))` : `ISNULL(NULLIF(LTRIM(RTRIM(r.mesin_area)),''), N'General Part')`}
         ORDER BY SUM(r.jumlah) DESC`)).recordset;
       const warnMesin = adaJenis ? (await pool.request().query(`
         SELECT mesin_jenis_id AS jenis_id, COUNT(*) AS total,
@@ -401,7 +401,7 @@ export async function GET(req: NextRequest) {
           JOIN SpareParts sp ON sp.id = r.spare_part_id
           WHERE r.status='Approved' AND ${tglOut} >= @dariLalu AND ${tglOut} < @dari AND sp.harga_satuan IS NOT NULL`)).recordset[0];
         const perMesinB: Record<string, number> = {};
-        rowsB.forEach((r: any) => { if (r.subtotal != null) perMesinB[r.mesin || 'Tanpa mesin'] = (perMesinB[r.mesin || 'Tanpa mesin'] || 0) + r.subtotal; });
+        rowsB.forEach((r: any) => { if (r.subtotal != null) perMesinB[r.mesin || 'General Part'] = (perMesinB[r.mesin || 'General Part'] || 0) + r.subtotal; });
         biaya = { ada_harga: true,
           total: rowsB.reduce((a: number, r: any) => a + (r.subtotal || 0), 0),
           total_lalu: Number(lalu?.total) || 0,

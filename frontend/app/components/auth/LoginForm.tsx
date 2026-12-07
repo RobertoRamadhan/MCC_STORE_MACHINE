@@ -14,8 +14,8 @@ export default function LoginForm({ onLogin }: LoginFormProps) {
   const [loading, setLoading] = useState(false);
 
   const handleLogin = async () => {
-    if (!username || !password) {
-      setError('Username dan password wajib diisi!');
+    if (!username.trim() || !password) {
+      setError('Nama pengguna dan password wajib diisi!');
       return;
     }
 
@@ -87,8 +87,8 @@ export default function LoginForm({ onLogin }: LoginFormProps) {
           </div>
 
           <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
-            <label htmlFor="login-username" style={{ fontSize: '15px', fontWeight: 600 }}>Username</label>
-            <input id="login-username" autoComplete="username" autoFocus style={inputStyle} placeholder="Masukkan username" value={username} onChange={(event) => { setUsername(event.target.value); setError(''); }} onKeyDown={(event) => event.key === 'Enter' && handleLogin()} />
+            <label htmlFor="login-username" style={{ fontSize: '15px', fontWeight: 600 }}>Nama pengguna</label>
+            <input id="login-username" autoComplete="username" autoFocus style={inputStyle} placeholder="Masukkan nama sesuai database" value={username} onChange={(event) => { setUsername(event.target.value); setError(''); }} onKeyDown={(event) => event.key === 'Enter' && handleLogin()} />
           </div>
 
           <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>

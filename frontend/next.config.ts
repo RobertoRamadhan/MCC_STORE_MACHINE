@@ -6,6 +6,7 @@ const nextConfig: NextConfig = {
   allowedDevOrigins: [
     "169.254.57.26",
     "169.254.144.116",
+    "10.54.125.220",
     "localhost",
     "127.0.0.1",
     "mcc.local",

@@ -29,75 +29,6 @@ function useVersiBaru(): boolean {
   return baru;
 }
 
-const MESIN_MOLDING = [
-  { nama:'Soother B2', emoji:'🧸', color:'#0b5ed7', img:null,             matchMesin:['Soother B2'], matchKat:[] },
-  { nama:'Aoki',       emoji:'💨', color:'#8a5a00', img:'/AOKI.png',      matchMesin:['AOKI'],       matchKat:['AOKI','Electrical','Heater','Hydraulic','Mechanical','Pneumatic'] },
-  { nama:'Haitian 1K', emoji:'🏭', color:'#6d28d9', img:'/HATIAN 1K.png', matchMesin:['Haitian 1K'], matchKat:[] },
-  { nama:'Haitian 2K', emoji:'🏭', color:'#6d28d9', img:'/HATIAN 2K.png', matchMesin:['Haitian 2K'], matchKat:[] },
-  { nama:'AURBUGH',    emoji:'⚙️', color:'#8a5a00', img:'/AURBUGH.png',   matchMesin:['AURBUGH','Hot Runner','General Machine'], matchKat:['Mold'] },
-];
-
-const MESIN_NONMOLDING_GROUPED = [
-  { nama:'Flowthrough', emoji:'🔧', color:'#0b5ed7', img:null, sub:[], matchMesin:['Flowthrough'], matchKat:[] },
-  { nama:'External Siliting', emoji:'✂️', color:'#0f766e', img:'/External Siliting.png', sub:[
-    { nama:'External Siliting 1', emoji:'✂️', color:'#0f766e', matchMesin:['External Siliting 1'], matchKat:[] },
-    { nama:'External Siliting 2', emoji:'✂️', color:'#0f766e', matchMesin:['External Siliting 2'], matchKat:[] },
-    { nama:'External Siliting 3', emoji:'✂️', color:'#0f766e', matchMesin:['External Siliting 3'], matchKat:[] },
-    { nama:'External Siliting 4', emoji:'✂️', color:'#0f766e', matchMesin:['External Siliting 4'], matchKat:[] },
-    { nama:'External Siliting 5', emoji:'✂️', color:'#0f766e', matchMesin:['External Siliting 5'], matchKat:[] },
-  ], matchMesin:['External Siliting'], matchKat:[] },
-  { nama:'Semi Auto Assembly Soother', emoji:'🧸', color:'#c2410c', img:null, sub:[
-    { nama:'Semi Auto Assembly Soother 1 (Lambert)', emoji:'🧸', color:'#c2410c', matchMesin:['Semi Auto Assembly Soother 1'], matchKat:[] },
-    { nama:'Semi Auto Assembly Soother 2 (Fartech)', emoji:'🧸', color:'#c2410c', matchMesin:['Semi Auto Assembly Soother 2'], matchKat:[] },
-    { nama:'Semi Auto Assembly Soother 3 (Fartech)', emoji:'🧸', color:'#c2410c', matchMesin:['Semi Auto Assembly Soother 3'], matchKat:[] },
-    { nama:'Semi Auto Assembly Soother 4 (Fartech)', emoji:'🧸', color:'#c2410c', matchMesin:['Semi Auto Assembly Soother 4'], matchKat:[] },
-    { nama:'Full Auto Assembly Soother (Lambert)',   emoji:'🧸', color:'#c2410c', matchMesin:['Full Auto Assembly Soother'],   matchKat:[] },
-  ], matchMesin:['Semi Auto Assembly','Full Auto Assembly'], matchKat:[] },
-  { nama:'CMYK', emoji:'🖨️', color:'#c2410c', img:'/CMYK.png', sub:[
-    { nama:'CMYK 1', emoji:'🖨️', color:'#c2410c', matchMesin:['CMYK 1'], matchKat:[] },
-    { nama:'CMYK 2', emoji:'🖨️', color:'#c2410c', matchMesin:['CMYK 2'], matchKat:[] },
-  ], matchMesin:['CMYK'], matchKat:[] },
-  { nama:'GAIYA', emoji:'🤖', color:'#0e7490', img:'/GAIYA.png', sub:[
-    { nama:'GAIYA MANUAL 1', emoji:'🤖', color:'#0e7490', matchMesin:['GAIYA MANUAL 1'], matchKat:[] },
-    { nama:'GAIYA MANUAL 2', emoji:'🤖', color:'#0e7490', matchMesin:['GAIYA MANUAL 2'], matchKat:[] },
-    { nama:'GAIYA AUTO',     emoji:'🤖', color:'#0e7490', matchMesin:['GAIYA AUTO'],     matchKat:[] },
-  ], matchMesin:['GAIYA'], matchKat:[] },
-  { nama:'TAMPON', emoji:'🖱️', color:'#6d28d9', img:'/TAMPON.png', sub:[
-    { nama:'TAMPON 1',  emoji:'🖱️', color:'#6d28d9', matchMesin:['TAMPON 1'],  matchKat:[] },
-    { nama:'TAMPON 2',  emoji:'🖱️', color:'#6d28d9', matchMesin:['TAMPON 2'],  matchKat:[] },
-    { nama:'TAMPON 3',  emoji:'🖱️', color:'#6d28d9', matchMesin:['TAMPON 3'],  matchKat:[] },
-    { nama:'TAMPON 4',  emoji:'🖱️', color:'#6d28d9', matchMesin:['TAMPON 4'],  matchKat:[] },
-    { nama:'TAMPON 5',  emoji:'🖱️', color:'#6d28d9', matchMesin:['TAMPON 5'],  matchKat:[] },
-    { nama:'TAMPON 6',  emoji:'🖱️', color:'#6d28d9', matchMesin:['TAMPON 6'],  matchKat:[] },
-    { nama:'TAMPON 7',  emoji:'🖱️', color:'#6d28d9', matchMesin:['TAMPON 7'],  matchKat:[] },
-    { nama:'TAMPON 8',  emoji:'🖱️', color:'#6d28d9', matchMesin:['TAMPON 8'],  matchKat:[] },
-    { nama:'TAMPON 9',  emoji:'🖱️', color:'#6d28d9', matchMesin:['TAMPON 9'],  matchKat:[] },
-    { nama:'TAMPON 10', emoji:'🖱️', color:'#6d28d9', matchMesin:['TAMPON 10'], matchKat:[] },
-    { nama:'TAMPON 11', emoji:'🖱️', color:'#6d28d9', matchMesin:['TAMPON 11'], matchKat:[] },
-    { nama:'TAMPON 12', emoji:'🖱️', color:'#6d28d9', matchMesin:['TAMPON 12'], matchKat:[] },
-  ], matchMesin:['TAMPON'], matchKat:['Tampon Printing'] },
-  { nama:'PRINTER BARCODE',       emoji:'📦', color:'#4d7c0f', img:null,                  sub:[], matchMesin:['PRINTER BARCODE'], matchKat:['Barcode'] },
-  { nama:'RECYCLE SOFLEN',        emoji:'♻️', color:'#1e7e34', img:null,                  sub:[], matchMesin:['RECYCLE SOFLEN'],  matchKat:[] },
-  { nama:'MLP Robot',             emoji:'🦾', color:'#6d28d9', img:'/MLP Robot.png',      sub:[], matchMesin:['MLP Robot'],       matchKat:[] },
-  { nama:'Seer Carry AGV',        emoji:'🚗', color:'#5b6b80', img:'/Seer Carry AGV.png', sub:[], matchMesin:['Seer Carry'],      matchKat:[] },
-  { nama:'Conveyor',              emoji:'📦', color:'#0b5ed7', img:'/conveyor.png',        sub:[], matchMesin:['Conveyor'],        matchKat:[] },
-  { nama:'Cable Car',             emoji:'🚡', color:'#8a5a00', img:'/Cable Car.png',       sub:[], matchMesin:['Cable Car'],       matchKat:[] },
-  { nama:'Panel Conveyor Hairou', emoji:'🖥️', color:'#6d28d9', img:null,                  sub:[], matchMesin:['Panel Conveyor'],  matchKat:[] },
-];
-const MESIN_NONMOLDING = MESIN_NONMOLDING_GROUPED;
-
-const NM_MESIN_KEYS = ['Cable Car','Conveyor','MLP Robot','Panel Conveyor','Seer Carry','TAMPON','CMYK','GAIYA','External Siliting','Semi Auto Assembly','Full Auto Assembly','Flowthrough','PRINTER BARCODE','RECYCLE SOFLEN'];
-const getJenis = (mesin:string, kategori:string): 'molding'|'nonmolding' => {
-  const m = (mesin||'').toLowerCase();
-  if (NM_MESIN_KEYS.some(k => m.includes(k.toLowerCase()))) return 'nonmolding';
-  if ((kategori||'').toLowerCase() === 'tampon printing') return 'nonmolding';
-  return 'molding';
-};
-const partMatchesMesin = (p:any, mesin:{matchMesin:string[];matchKat:string[]}) => {
-  const pm=(p.mesin||'').toLowerCase(), pk=(p.kategori||'').toLowerCase();
-  return mesin.matchMesin.some(m=>pm.includes(m.toLowerCase())||pm===m.toLowerCase())||mesin.matchKat.some(k=>pk===k.toLowerCase());
-};
-
 type Teknisi={id:number;nama:string;employee_id:string;role:string;rfid_tag:string;gender:string;foto:string;bagian?:string;nomor_mesin?:string;mesin_tambahan?:{id:number;nama:string}[];};
 type Part={id:number;kode:string;nama:string;kategori:string;mesin:string;bin:string;stok:number;reorder:number;gambar:string;is_critical:boolean;foto_url?:string|null;};
 type Page='scan'|'jenis'|'mesin'|'sub_mesin'|'catalog'|'cart'|'success'|'waiting'|'verification'|'verify_detail'|'verify_done'|'selesai'|'mold_mesin'|'mold_unit'|'mold_pilih'|'mold_template'|'pm_checklist'|'pm_item';
@@ -262,17 +193,20 @@ export default function RFIDPage() {
   const [scanning,setScanning]=useState(false);
   const [failCount,setFailCount]=useState(0);
   const [showManual,setShowManual]=useState(false);
+  useEffect(()=>{if(failCount>=3)setShowManual(true);},[failCount]);
   const [search,setSearch]=useState('');
   const [filterKat,setFilterKat]=useState('Semua');
   const [selectedJenis,setSelectedJenis]=useState<Jenis>('molding');
   const [selectedMesin,setSelectedMesin]=useState<any|null>(null);
   const [selectedGroup,setSelectedGroup]=useState<any|null>(null);
   const versiBaru=useVersiBaru();
-  // ── Master Data dari database (Tahap 2). Kalau gagal dimuat, daftar lama di atas tetap dipakai. ──
+  // Master machine data is loaded only from the database.
   const [masterMesin,setMasterMesin]=useState<{molding:any[];nonmolding:any[];jenisArea:Record<number,'molding'|'nonmolding'>}|null>(null);
+  const [masterMesinError,setMasterMesinError]=useState('');
   const [partJenis,setPartJenis]=useState<Record<number,number>>({});
   const [partCons,setPartCons]=useState<Set<number>>(new Set()); // consumable part (migrasi 16)
   const [partPakai,setPartPakai]=useState<Record<number,number[]>>({});
+  const [petaPartLoaded,setPetaPartLoaded]=useState(false);
   // Apa adanya dari Admin: jumlah part/warning per mesin dan daftar part per mesin diambil dari API yang sama dengan Kelola part
   const [jumlahMesin,setJumlahMesin]=useState<Record<number,{part:number;warn:number}>>({});
   const [partsMesin,setPartsMesin]=useState<{jenisId:number;list:Part[]}|null>(null);
@@ -370,21 +304,22 @@ export default function RFIDPage() {
   const muatMaster=async()=>{
       try{
         const [m,pt0]=await Promise.all([fetch('/api/mesin',{cache:'no-store'}).then(r=>r.json()),fetch('/api/mesin?peta=1',{cache:'no-store'}).then(r=>r.json()).catch(()=>null)]);
-        if(!m?.success)return;
+        if(!m?.success){setMasterMesinError(m?.error||'Gagal memuat master mesin dari database');return;}
         const pt:any=pt0||{}; // peta gagal -> daftar mesin & unit tetap diperbarui, peta part lama dipertahankan
         const units:any[]=m.unit||[];
         const jenisArea:Record<number,'molding'|'nonmolding'>={};
         const ubah=(j:any)=>{
           jenisArea[j.id]=j.area==='Molding'?'molding':'nonmolding';
           const warna=j.warna||'#0b5ed7', emoji=j.emoji||'⚙️';
-          return {nama:j.nama,emoji,color:warna,img:j.foto_url,jenisId:j.id,matchMesin:[],matchKat:[],
+          return {nama:j.nama,emoji,color:warna,img:j.foto_url,jenis:j.area==='Molding'?'molding':'nonmolding',jenisId:j.id,matchMesin:[],matchKat:[],
             sub:units.filter(u=>u.jenis_id===j.id).map(u=>({nama:`${j.nama} ${u.nomor_unit}`,emoji,color:warna,jenisId:j.id,unitId:u.id,matchMesin:[],matchKat:[]}))};
         };
         const jenis:any[]=m.jenis||[];
         keJumlah(jenis);
         setMasterMesin({molding:jenis.filter(j=>j.area==='Molding').map(ubah),nonmolding:jenis.filter(j=>j.area!=='Molding').map(ubah),jenisArea});
-        if(pt0?.success){const peta:Record<number,number>={}; const cons=new Set<number>(); (pt.data||[]).forEach((r:any)=>{if(r.mesin_jenis_id)peta[r.id]=r.mesin_jenis_id;if(r.is_consumable)cons.add(r.id);}); setPartJenis(peta); setPartCons(cons); const pk:Record<number,number[]>={}; (pt.pakai||[]).forEach((x:any)=>{(pk[x.spare_part_id]??=[]).push(Number(x.mesin_jenis_id));}); setPartPakai(pk);}
-      }catch{}
+        setMasterMesinError('');
+        if(pt0?.success){const peta:Record<number,number>={}; const cons=new Set<number>(); (pt.data||[]).forEach((r:any)=>{if(r.mesin_jenis_id)peta[r.id]=r.mesin_jenis_id;if(r.is_consumable)cons.add(r.id);}); setPartJenis(peta); setPartCons(cons); const pk:Record<number,number[]>={}; (pt.pakai||[]).forEach((x:any)=>{(pk[x.spare_part_id]??=[]).push(Number(x.mesin_jenis_id));}); setPartPakai(pk);setPetaPartLoaded(true);}
+      }catch{setMasterMesinError('Tidak bisa menghubungi server untuk memuat master mesin');}
   };
   useEffect(()=>{muatMaster();},[]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -453,7 +388,7 @@ export default function RFIDPage() {
         if(u.bagian)setPartArea(u.nomor_mesin||u.bagian||'');
         const keMold=isMoldUser(u.bagian); if(keMold)muatMoldMesin(katTim(u.bagian));
         setZooming(true);setTimeout(()=>{setPage(keMold?'mold_mesin':'jenis');setZooming(false);},2600);
-      }else{const nf=failCount+1;setFailCount(nf);setError(data.error||'Badge tidak dikenali!');if(nf>=3)setShowManual(true);setTimeout(()=>setError(''),6000);}
+      }else{setFailCount(n=>n+1);setError(data.error||'Badge tidak dikenali!');setTimeout(()=>setError(''),6000);}
     }catch{setError('Gagal terhubung ke server!');setTimeout(()=>setError(''),3000);}
   };
 
@@ -480,7 +415,8 @@ export default function RFIDPage() {
   const totalItem=cart.reduce((a,c)=>a+c.qty,0);
   const hasUrgent=cart.some(c=>c.urgent);
   // Part cocok dengan mesin: pakai Master Data (jenis mesin) kalau ada, kalau tidak pakai aturan lama
-  const cocok=(p:any,m:any)=>m&&m.consumable?partCons.has(p.id):m&&m.jenisId?(partJenis[p.id]===m.jenisId||!!partBersama[p.id]?.some(x=>x.id===m.jenisId)||!!partPakai[p.id]?.includes(m.jenisId)):partMatchesMesin(p,m);
+  const isGeneralPart=(p:Part)=>!partCons.has(p.id)&&!partJenis[p.id];
+  const cocok=(p:Part,m:{consumable?:boolean;general?:boolean;jenisId?:number}|null|undefined)=>m?.consumable?partCons.has(p.id):m?.general?isGeneralPart(p):!!m?.jenisId&&(partJenis[p.id]===m.jenisId||!!partBersama[p.id]?.some(x=>x.id===m.jenisId)||!!partPakai[p.id]?.includes(m.jenisId));
   // Jatah part bersama untuk mesin yang sedang dibuka (null = bukan part bersama)
   const jatahDi=(partId:number,jenisId?:number)=>{const b=partBersama[partId];if(!b||!jenisId)return null;return b.find(x=>x.id===jenisId)?.jatah??0;};
   const namaJenis=(id:number)=>masterMesin?[...masterMesin.molding,...masterMesin.nonmolding].find((m:any)=>m.jenisId===id)?.nama||'mesin lain':'mesin lain';
@@ -495,6 +431,9 @@ export default function RFIDPage() {
   const MESIN_CONS={nama:'Consumable part',emoji:'🧴',color:'#b45309',consumable:true,matchMesin:[],matchKat:[]};
   const bukaConsumable=(asal:'jenis'|'mold_mesin')=>{setAsalKatalog(asal);setLuarTugas(null);setSelectedGroup(null);setSelectedMesin(MESIN_CONS);setSearch('');setFilterKat('Semua');const bg=String(teknisi?.bagian||'').trim();setPartArea(`${bg&&bg!=='-'?bg+' · ':''}Consumable`);setPage('catalog');};
   const jumlahCons=spareParts.filter(p=>partCons.has(p.id)).length;
+  const MESIN_GENERAL={nama:'General Part',emoji:'📦',color:'#0b5ed7',general:true,matchMesin:[],matchKat:[]};
+  const bukaGeneralPart=(asal:'jenis'|'mold_mesin')=>{setAsalKatalog(asal);setLuarTugas(null);setSelectedGroup(null);setSelectedMesin(MESIN_GENERAL);setSearch('');setFilterKat('Semua');const bg=String(teknisi?.bagian||'').trim();setPartArea(`${bg&&bg!=='-'?bg+' · ':''}General Part`);setPage('catalog');};
+  const jumlahGeneralPart=spareParts.filter(isGeneralPart).length;
   // Pintasan "Mesin saya": bagian utama + mesin tambahan (Kelola Pengguna)
   const mesinSaya:{m:any;jenis:Jenis}[]=(()=>{
     if(!teknisi||!masterMesin)return [];
@@ -513,9 +452,15 @@ export default function RFIDPage() {
     setAlasanLuar('');setLuarCek({m,go});
   };
   const bukaMesinSaya=(x:{m:any;jenis:Jenis},asal:'jenis'|'mold_mesin'='jenis')=>{setAsalKatalog(asal);setSelectedJenis(x.jenis);if(x.m.sub&&x.m.sub.length>0){setSelectedGroup(x.m);setSelectedMesin(null);setPage('sub_mesin');}else{setSelectedGroup(null);setSelectedMesin(x.m);setSearch('');setFilterKat('Semua');setPartArea(x.m.nama);setPage('catalog');}};
-  const areaPart=(p:any):Jenis=>masterMesin&&partJenis[p.id]?masterMesin.jenisArea[partJenis[p.id]]:getJenis(p.mesin,p.kategori);
-  const daftarMolding:any[]=masterMesin?masterMesin.molding:MESIN_MOLDING;
-  const daftarNonMolding:any[]=masterMesin?masterMesin.nonmolding:MESIN_NONMOLDING;
+  const areaPart=(p:any):Jenis=>{
+    const jenisId=partJenis[p.id];
+    if(jenisId&&masterMesin)return masterMesin.jenisArea[jenisId]||'molding';
+    const mesin=String(p.mesin||'').trim().toLowerCase();
+    const jenis=[...(masterMesin?.molding||[]),...(masterMesin?.nonmolding||[])].find(m=>mesin===String(m.nama||'').toLowerCase());
+    return jenis?.jenis||'molding';
+  };
+  const daftarMolding:any[]=masterMesin?.molding||[];
+  const daftarNonMolding:any[]=masterMesin?.nonmolding||[];
   const mesinParts=selectedMesin?(selectedMesin.jenisId&&partsMesin&&partsMesin.jenisId===selectedMesin.jenisId?partsMesin.list:spareParts.filter(p=>cocok(p,selectedMesin))):[];
   // Kategori yang sebenarnya nama mesin ini (mis. "TAMPON" dan "Tampon Printing" data lama) disatukan jadi nama mesin
   const namaMesinAktif=String((selectedMesin?.jenisId&&namaJenis(selectedMesin.jenisId)!=='mesin lain')?namaJenis(selectedMesin.jenisId):(selectedMesin?.nama||'')).trim();
@@ -558,13 +503,13 @@ export default function RFIDPage() {
     setPartArea(`${moldUnit?.nama||moldMesinAktif?.nama||''} · PM`);
     setDariMold(false);setDariPm(true);setPage('cart');
   };
-  const areaKirim=()=>luarTugas&&!dariMold&&!dariPm&&!selectedMesin?.consumable?`${partArea||luarTugas.nama} · Luar tugas: ${luarTugas.alasan}`:partArea;
+  const areaKirim=()=>luarTugas&&!dariMold&&!dariPm&&!selectedMesin?.consumable&&!selectedMesin?.general?`${partArea||luarTugas.nama} · Luar tugas: ${luarTugas.alasan}`:partArea;
   const handleSubmit=async()=>{if(!cart.length||!teknisi)return;if(wajibAlasan&&!alasanAmbil.trim()){beritahu('Isi dulu alasan pengambilan (wajib untuk area Non-molding).','Alasan wajib diisi');return;}try{for(const c of cart)await fetch('/api/requests',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({teknisi_id:teknisi.id,teknisi_nama:teknisi.nama,spare_part_id:c.part.id,part_nama:c.part.nama,jumlah:c.qty,nomor_wo:partWO,mesin_area:areaKirim().slice(0,100),mesin_id:selectedMesin?.unitId||moldUnit?.id||null,alasan_ambil:alasanAmbil.trim()||null,mold_id:dariMold&&moldAktif?moldAktif.mold.id:null,is_urgent:c.urgent})});setPage('waiting');setTimeout(()=>{setCart([]);setPartWO('');setAlasanAmbil('');},2000);}catch{beritahu('Gagal mengirim request!');}};
 
   const gc:React.CSSProperties={background:t.cardBg,border:`1px solid ${t.border}`,borderRadius:'8px'};
   const gn:React.CSSProperties={background:t.navBg,borderBottom:`1px solid ${t.border}`};
   // Non-molding: maintenance digabung, jadi alasan pengambilan wajib (tidak berlaku untuk alur Maintenance Mold / PM)
-  const wajibAlasan=!dariMold&&!dariPm&&!selectedMesin?.consumable&&(selectedMesin?.jenisId&&masterMesin?masterMesin.jenisArea[selectedMesin.jenisId]==='nonmolding':selectedJenis==='nonmolding');
+  const wajibAlasan=!dariMold&&!dariPm&&!selectedMesin?.consumable&&!selectedMesin?.general&&(selectedMesin?.jenisId&&masterMesin?masterMesin.jenisArea[selectedMesin.jenisId]==='nonmolding':selectedJenis==='nonmolding');
   const inp:React.CSSProperties={background:t.inputBg,border:`1px solid ${t.border}`,borderRadius:'6px',padding:'10px 12px',color:t.text,fontSize:'15px',outline:'none',fontFamily:'inherit',width:'100%',boxSizing:'border-box'};
   const iconBtn:React.CSSProperties={height:'44px',minWidth:'44px',padding:'0 12px',display:'inline-flex',alignItems:'center',justifyContent:'center',gap:'8px',border:`1px solid ${t.border}`,borderRadius:'8px',background:t.cardBg,color:t.text,fontFamily:'inherit',fontSize:'15px',fontWeight:600,cursor:'pointer'};
   // Total per area = jumlah part semua mesin di area itu, sama dengan angka di Kelola part (Admin)
@@ -755,6 +700,7 @@ export default function RFIDPage() {
               <div style={{fontSize:'26px',fontWeight:800,color:t.text}}>{LT.judul}</div>
             </div>
             {jumlahCons>0&&<button type="button" onClick={()=>bukaConsumable('mold_mesin')} style={{...iconBtn,borderColor:'rgba(180,83,9,0.45)',color:'#b45309'}}>🧴 Consumable part ({jumlahCons})</button>}
+            {petaPartLoaded&&jumlahGeneralPart>0&&<button type="button" onClick={()=>bukaGeneralPart('mold_mesin')} style={{...iconBtn,borderColor:'rgba(11,94,215,0.4)',color:'#0b5ed7'}}>📦 General Part ({jumlahGeneralPart})</button>}
           </div>
           {moldMesin===null?<div style={{color:t.textMuted}}>Memuat...</div>:moldMesin.filter(tampilMoldMesin).length===0
             ?<div style={{...gc,padding:'24px',color:t.textMuted,display:'flex',flexDirection:'column',gap:'6px'}}>
@@ -970,6 +916,7 @@ export default function RFIDPage() {
             <div style={{fontSize:'14px',color:t.textMuted,marginBottom:'8px'}}>Halo, {teknisi.nama} 👋</div>
             <div style={{fontSize:'28px',fontWeight:800,color:t.text}}>Pilih Area Mesin</div>
             {isMoldUser(teknisi.bagian)&&<button type="button" onClick={()=>{muatMoldMesin();setPage('mold_mesin');}} style={{...iconBtn,marginTop:'14px'}}>← Kembali ke template {LT.item}</button>}
+            {masterMesinError&&<div role="alert" style={{marginTop:'12px',color:'#c62828',fontSize:'13px'}}>{masterMesinError}</div>}
           </div>
           <div style={{display:'grid',gridTemplateColumns:'1fr 1fr',gap:'20px',width:'100%',maxWidth:'600px'}}>
             {([
@@ -992,6 +939,14 @@ export default function RFIDPage() {
               </span>
               <span style={{fontSize:'22px',color:'#b45309'}}>›</span>
             </button>}
+            {petaPartLoaded&&jumlahGeneralPart>0&&<button type="button" onClick={()=>bukaGeneralPart('jenis')} style={{...gc,position:'relative',zIndex:2,gridColumn:'1/-1',padding:'20px 24px',cursor:'pointer',border:'1px solid rgba(11,94,215,0.35)',background:'linear-gradient(135deg,rgba(11,94,215,0.1),transparent)',display:'flex',alignItems:'center',gap:'16px',textAlign:'left',font:'inherit',color:t.text}}>
+              <span style={{fontSize:'40px'}}>📦</span>
+              <span style={{display:'flex',flexDirection:'column',gap:'4px',flex:1}}>
+                <span style={{fontSize:'20px',fontWeight:800,color:'#0b5ed7'}}>General Part</span>
+                <span style={{fontSize:'12px',color:t.textMuted}}>Part yang belum ditetapkan ke mesin · {jumlahGeneralPart} part</span>
+              </span>
+              <span style={{fontSize:'22px',color:'#0b5ed7'}}>›</span>
+            </button>}
           </div>
         </div>)}
 
@@ -1001,7 +956,13 @@ export default function RFIDPage() {
             <span style={{fontSize:'13px',color:t.textMuted}}>› 🏭 Molding › Pilih Mesin</span>
           </div>
           <div style={{display:'grid',gridTemplateColumns:'repeat(4,1fr)',gap:'14px'}}>
-            {daftarMolding.map((m:any,i:number)=>(
+            {masterMesin===null
+              ?<div style={{gridColumn:'1/-1',textAlign:'center',color:t.textMuted}}>Memuat data mesin dari database...</div>
+              :masterMesinError
+                ?<div role="alert" style={{gridColumn:'1/-1',textAlign:'center',color:'#c62828'}}>{masterMesinError}</div>
+                :daftarMolding.length===0
+                  ?<div style={{gridColumn:'1/-1',textAlign:'center',color:t.textMuted}}>Belum ada data mesin molding di database.</div>
+                  :daftarMolding.map((m:any,i:number)=>(
               <MesinCard key={m.nama} m={m} delay={i*50} onClick={()=>{
                 cekTugas(m,()=>{if(m.sub&&m.sub.length>0){setSelectedGroup(m);setPage('sub_mesin');}
                 else{setSelectedGroup(null);setSelectedMesin(m);setSearch('');setFilterKat('Semua');setPartArea(m.nama);setPage('catalog');}});
@@ -1016,7 +977,13 @@ export default function RFIDPage() {
             <span style={{fontSize:'13px',color:t.textMuted}}>› ⚙️ Non Molding › Pilih Mesin</span>
           </div>
           <div style={{display:'grid',gridTemplateColumns:'repeat(4,1fr)',gap:'14px'}}>
-            {daftarNonMolding.map((m:any,i:number)=>(
+            {masterMesin===null
+              ?<div style={{gridColumn:'1/-1',textAlign:'center',color:t.textMuted}}>Memuat data mesin dari database...</div>
+              :masterMesinError
+                ?<div role="alert" style={{gridColumn:'1/-1',textAlign:'center',color:'#c62828'}}>{masterMesinError}</div>
+                :daftarNonMolding.length===0
+                  ?<div style={{gridColumn:'1/-1',textAlign:'center',color:t.textMuted}}>Belum ada data mesin non-molding di database.</div>
+                  :daftarNonMolding.map((m:any,i:number)=>(
               <MesinCard key={m.nama} m={m} delay={i*40} onClick={()=>{
                 cekTugas(m,()=>{if(m.sub&&m.sub.length>0){setSelectedGroup(m);setPage('sub_mesin');}
                 else{setSelectedGroup(null);setSelectedMesin(m);setSearch('');setFilterKat('Semua');setPartArea(m.nama);setPage('catalog');}});
@@ -1052,13 +1019,13 @@ export default function RFIDPage() {
         {page==='catalog'&&teknisi&&selectedMesin&&(<div style={{flex:1,display:'flex',flexDirection:'column',animation:'pageFadeIn 0.5s ease both'}}>
           <div style={{...gn,padding:'8px 24px',display:'flex',alignItems:'center',justifyContent:'space-between'}}>
             <div style={{display:'flex',alignItems:'center',gap:'8px'}}>
-              <button onClick={()=>selectedGroup?setPage('sub_mesin'):(selectedMesin?.consumable||asalKatalog==='mold_mesin')?(asalKatalog==='mold_mesin'?(muatMoldMesin(),setPage('mold_mesin')):setPage('jenis')):setPage('mesin')} style={{background:t.inputBg,border:`1px solid ${t.border}`,borderRadius:'6px',padding:'4px 10px',color:t.textMuted,fontSize:'10px',cursor:'pointer'}}>← Kembali</button>
+              <button onClick={()=>selectedGroup?setPage('sub_mesin'):(selectedMesin?.consumable||selectedMesin?.general||asalKatalog==='mold_mesin')?(asalKatalog==='mold_mesin'?(muatMoldMesin(),setPage('mold_mesin')):setPage('jenis')):setPage('mesin')} style={{background:t.inputBg,border:`1px solid ${t.border}`,borderRadius:'6px',padding:'4px 10px',color:t.textMuted,fontSize:'10px',cursor:'pointer'}}>← Kembali</button>
               <span style={{fontSize:'11px',color:selectedMesin.color,fontWeight:700}}>{selectedMesin.emoji} {selectedMesin.nama}</span>
               <span style={{fontSize:'11px',color:t.textMuted}}>· {filtered.length} part</span>
             </div>
             <span style={{fontSize:'10px',color:t.textMuted}}>✅ {teknisi.nama}</span>
           </div>
-          {luarTugas&&!selectedMesin?.consumable&&<div role="status" style={{padding:'8px 24px',background:'rgba(178,106,0,0.14)',borderBottom:'1px solid rgba(178,106,0,0.35)',color:'#b26a00',fontSize:'13px',fontWeight:600}}>⚠ {luarTugas.nama} bukan mesin tanggung jawab kamu. Alasan: “{luarTugas.alasan}”. Permintaan akan dikonfirmasi admin.</div>}
+          {luarTugas&&!selectedMesin?.consumable&&!selectedMesin?.general&&<div role="status" style={{padding:'8px 24px',background:'rgba(178,106,0,0.14)',borderBottom:'1px solid rgba(178,106,0,0.35)',color:'#b26a00',fontSize:'13px',fontWeight:600}}>⚠ {luarTugas.nama} bukan mesin tanggung jawab kamu. Alasan: “{luarTugas.alasan}”. Permintaan akan dikonfirmasi admin.</div>}
           <div style={{...gn,padding:'10px 24px',display:'flex',gap:'8px',alignItems:'center',flexWrap:'wrap'}}>
             <input value={search} onChange={e=>setSearch(e.target.value)} placeholder={`🔍 Cari part di ${selectedMesin.nama}...`} style={{minWidth:'200px',flex:1,background:t.inputBg,border:`1px solid ${t.border}`,borderRadius:'8px',padding:'8px 14px',color:t.text,fontSize:'12px',outline:'none',fontFamily:"inherit"}}/>
             <div style={{display:'flex',gap:'5px',overflowX:'auto',flexShrink:0}}>
@@ -1189,7 +1156,7 @@ export default function RFIDPage() {
               <div key={req.id} style={{...gc,padding:'16px',display:'flex',alignItems:'center',justifyContent:'space-between',border:`1px solid ${req.is_urgent?'rgba(198,40,40,0.3)':t.border}`}}>
                 <div style={{flex:1}}>
                   <div style={{fontSize:'12px',fontWeight:700,color:t.text}}>{req.part_nama}</div>
-                  <div style={{fontSize:'10px',color:t.textMuted,marginTop:'4px'}}>Qty: {req.jumlah} pcs {req.is_urgent&&'🚨 URGENT'}</div>
+                  <div style={{fontSize:'10px',color:t.textMuted,marginTop:'4px'}}>Disiapkan: {Number(req.jumlah_disiapkan)>0?req.jumlah_disiapkan:req.jumlah} pcs {Number(req.jumlah_disiapkan)>0&&Number(req.jumlah_disiapkan)!==Number(req.jumlah)?`(dari request ${req.jumlah}) `:''}{req.is_urgent&&'🚨 URGENT'}</div>
                   <div style={{fontSize:'9px',color:t.textMuted,marginTop:'2px'}}>Prepared at: {tglDb(req.disiapkan_at).toLocaleTimeString('id-ID')}</div>
                 </div>
                 <button onClick={()=>{setCurrentVerifyRequest(req);setVerifyStatus(null);setVerifyPhotoBase64('');setVerifyNotes('');setPage('verify_detail');}} style={{background:accentGrad,border:'none',borderRadius:'8px',padding:'8px 16px',color:'#fff',fontSize:'11px',fontWeight:700,cursor:'pointer',whiteSpace:'nowrap'}}>Verifikasi</button>

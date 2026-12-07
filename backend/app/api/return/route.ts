@@ -1,11 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-const sql = require('mssql');
-
-const config = {
-  server: 'localhost', port: 1433,  database: 'MCC_SparePartDB',
-  user: 'mcc_user', password: 'Philips2026!',
-  options: { encrypt: false, trustServerCertificate: true, enableArithAbort: true },
-};
+const { sql, getDbConfig } = require('@/src/config/db.js');
 
 // Batas ukuran foto (teks base64). Foto sudah diperkecil di browser,
 // biasanya 100-400 KB. 3 MB = pengaman supaya database tidak membengkak.
@@ -22,7 +16,7 @@ async function hasFotoColumn(pool: any): Promise<boolean> {
 
 export async function GET(req: NextRequest) {
   try {
-    const pool = await sql.connect(config);
+    const pool = await sql.connect(getDbConfig());
     const adaFoto = await hasFotoColumn(pool);
 
     // GET /api/return?foto_id=12  -> ambil foto satu return saja
@@ -67,7 +61,7 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ success: false, error: 'Ukuran foto terlalu besar' }, { status: 400 });
     }
 
-    const pool = await sql.connect(config);
+    const pool = await sql.connect(getDbConfig());
     const adaFoto = await hasFotoColumn(pool);
     if (foto && !adaFoto) {
       return NextResponse.json({ success: false, error: 'Kolom foto belum ada di database (jalankan migrasi 04 dulu)' }, { status: 500 });

@@ -1,21 +1,11 @@
 import { NextRequest, NextResponse } from 'next/server';
-const sql = require('mssql');
+const { sql, getDbConfig } = require('@/src/config/db.js');
 import { adaTabelJatah, selaraskanPart } from '../_lib/jatah';
 import { kunciStok, tetapkanStok } from '../_lib/stok';
 
-// Koneksi dibaca dari .env.local (sebelumnya server & password ditulis langsung di sini).
-const config = {
-  server: process.env.DB_SERVER || 'localhost',
-  port: Number(process.env.DB_PORT) || 1433,
-  database: process.env.DB_NAME || 'MCC_SparePartDB',
-  user: process.env.DB_USER || 'mcc_user',
-  password: process.env.DB_PASSWORD || '',
-  options: { encrypt: false, trustServerCertificate: true, enableArithAbort: true },
-};
-
 export async function GET() {
   try {
-    const pool = await sql.connect(config);
+    const pool = await sql.connect(getDbConfig());
     // JOIN dengan SpareParts & Suppliers supaya form Edit terisi data asli
     // (nama_supplier, nomor_bin, kategori, mesin), bukan nilai default.
     const result = await pool.request().query(`
@@ -53,16 +43,16 @@ export async function POST(req: NextRequest) {
   try {
     const body = await req.json();
     const { nomor_do, nama_supplier, brand, kondisi, catatan } = body;
-    const partId = parseInt(body.spare_part_id);
-    if (!partId) {
+    const partId = Number(body.spare_part_id);
+    if (!Number.isSafeInteger(partId) || partId <= 0) {
       return NextResponse.json({ success: false, error: 'Pilih spare part dari master data. Part yang belum ada ditambahkan dulu di Kelola part.' }, { status: 400 });
     }
-    const qty = parseInt(body.jumlah) || 0;
-    if (qty <= 0) {
-      return NextResponse.json({ success: false, error: 'Jumlah harus lebih dari 0' }, { status: 400 });
+    const qty = Number(body.jumlah);
+    if (!Number.isSafeInteger(qty) || qty <= 0) {
+      return NextResponse.json({ success: false, error: 'Jumlah harus berupa bilangan bulat lebih dari 0' }, { status: 400 });
     }
 
-    const pool = await sql.connect(config);
+    const pool = await sql.connect(getDbConfig());
     transaction = new sql.Transaction(pool);
     await transaction.begin();
 
@@ -144,16 +134,16 @@ export async function PUT(req: NextRequest) {
     const body = await req.json();
     const { id, jumlah_masuk, nomor_do, nama_supplier, kondisi, catatan, brand } = body;
 
-    const partInId = parseInt(id);
-    if (!partInId) {
+    const partInId = Number(id);
+    if (!Number.isSafeInteger(partInId) || partInId <= 0) {
       return NextResponse.json({ success: false, error: 'ID Part IN wajib' }, { status: 400 });
     }
-    const newQty = parseInt(jumlah_masuk);
-    if (!newQty || newQty <= 0) {
-      return NextResponse.json({ success: false, error: 'Jumlah harus lebih dari 0' }, { status: 400 });
+    const newQty = Number(jumlah_masuk);
+    if (!Number.isSafeInteger(newQty) || newQty <= 0) {
+      return NextResponse.json({ success: false, error: 'Jumlah harus berupa bilangan bulat lebih dari 0' }, { status: 400 });
     }
 
-    const pool = await sql.connect(config);
+    const pool = await sql.connect(getDbConfig());
     transaction = new sql.Transaction(pool);
     await transaction.begin();
 

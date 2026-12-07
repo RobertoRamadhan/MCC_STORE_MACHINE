@@ -1,6 +1,6 @@
 const { sql, getDbConfig } = require('../config/db.js');
 
-export type RequestStatus = 'Pending' | 'Prepared' | 'Approved' | 'Rejected';
+export type RequestStatus = 'Pending' | 'Prepared' | 'Approved' | 'Rejected' | 'Returned';
 
 export type RequestRecord = {
   id?: number;
@@ -23,6 +23,9 @@ export type RequestRecord = {
   approved_at?: string | null;
   prepared_at?: string | null;
   alasan_tolak?: string | null;
+  jumlah_disiapkan?: number | null;
+  jumlah_dikembalikan?: number | null;
+  jumlah_belum_kembali?: number | null;
 };
 
 // Kolom mold_id (migrasi 09) dicek sekali; kalau belum ada, tidak diisi.
@@ -38,13 +41,15 @@ export class RequestService {
   static async list(): Promise<{ data: RequestRecord[]; pending: number }> {
     const pool = await sql.connect(getDbConfig());
     const result = await pool.request().query(`
-      SELECT id, teknisi_id, teknisi_nama, part_nama,
-             jumlah, nomor_wo, mesin_area, status,
-             ISNULL(is_urgent, 0) AS is_urgent,
-             created_at,
-             spare_part_id, mesin_id, approved_at, prepared_at, alasan_tolak
-      FROM PartOutRequests
-      ORDER BY created_at DESC
+      SELECT r.id, r.teknisi_id, r.teknisi_nama, r.part_nama,
+             r.jumlah, r.nomor_wo, r.mesin_area, r.status,
+             ISNULL(r.is_urgent, 0) AS is_urgent,
+             r.created_at,
+             r.spare_part_id, r.mesin_id, r.approved_at, r.prepared_at, r.alasan_tolak,
+             (SELECT SUM(po.jumlah_keluar) FROM PartOut po WHERE po.request_id = r.id) AS jumlah_disiapkan,
+             (SELECT SUM(pi.jumlah_masuk) FROM PartIn pi WHERE pi.nomor_do = CONCAT('REQRET-', r.id)) AS jumlah_dikembalikan
+      FROM PartOutRequests r
+      ORDER BY r.created_at DESC
     `);
 
     const data = (result.recordset || []).map((row: any) => ({
@@ -52,6 +57,9 @@ export class RequestService {
       catatan_admin: row.alasan_tolak || null,
       disiapkan_at: row.prepared_at || null,
       diverifikasi_at: null,
+      jumlah_disiapkan: row.jumlah_disiapkan == null ? null : Number(row.jumlah_disiapkan),
+      jumlah_dikembalikan: row.jumlah_dikembalikan == null ? 0 : Number(row.jumlah_dikembalikan),
+      jumlah_belum_kembali: Math.max(0, Number(row.jumlah_disiapkan || 0) - Number(row.jumlah_dikembalikan || 0)),
     }));
 
     return {

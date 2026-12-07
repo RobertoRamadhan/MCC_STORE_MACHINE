@@ -1,6 +1,7 @@
 'use client';
 import { useState, useEffect, useRef, useCallback } from 'react';
 import CameraCapture from '../CameraCapture';
+import { BrowserMultiFormatOneDReader } from '@zxing/browser';
 
 /* Koreksi jam database. Kolom DATETIME berisi jam lokal Panel PC; kalau server membacanya sebagai UTC,
    jam tampil maju 7 jam. Selisihnya diambil dari /api/waktu saat halaman dibuka (0 = tidak ada koreksi). */
@@ -63,12 +64,11 @@ const menuItems = [
 ];
 
 // ===== Navigasi sidebar (desain baru) =====
-const NAV_GROUPS: {label:string; ids:string[]}[] = [
-  { label:'',           ids:['dashboard'] },
-  { label:'Inventori',  ids:['catalog','monitoring'] },
-  { label:'Transaksi',  ids:['partin','partout','order','return'] },
-  { label:'Laporan',    ids:['laporan','history'] },
-  { label:'Pengaturan', ids:['parts','lokasi','users'] },
+const NAV_GROUPS: {id:string; label:string; ids:string[]}[] = [
+  { id:'inventory', label:'Inventori', ids:['catalog','parts','monitoring','lokasi'] },
+  { id:'transactions', label:'Transaksi', ids:['partin','partout','order','return'] },
+  { id:'reports', label:'Laporan', ids:['laporan','history'] },
+  { id:'settings', label:'Pengaturan', ids:['users'] },
 ];
 const NAV_LABEL: Record<string,string> = {
   dashboard:'Dashboard', catalog:'Katalog', parts:'Kelola part', monitoring:'Monitoring',
@@ -492,7 +492,7 @@ function LaporanPeriode({ dari, sampai }:{ dari:string; sampai:string }) {
                 <LaporanKartu judul="Consumable part" nilai={rupiah(b.consumable)} sub={b.total?`${Math.round((b.consumable/b.total)*100)}% dari total`:'-'} warna={KUNING}/>
                 <LaporanKartu judul="Part tanpa harga" nilai={`${angka(b.tanpa_harga)} part`} sub="belum dihitung di total" warna={b.tanpa_harga?MERAH:HIJAU}/>
               </div>
-              {b.per_mesin?.length>0&&<div style={{display:'flex',flexWrap:'wrap',gap:'2mm',fontSize:'8.5pt'}}>
+              {b.per_mesin&&b.per_mesin.length>0&&<div style={{display:'flex',flexWrap:'wrap',gap:'2mm',fontSize:'8.5pt'}}>
                 {b.per_mesin.slice(0,8).map(m=><span key={m.mesin} style={{border:`1px solid ${GARIS}`,borderRadius:'1.5mm',padding:'1mm 2.5mm'}}><b>{m.mesin}</b> · {rupiah(m.total)}</span>)}
               </div>}
               <table style={{width:'100%',borderCollapse:'collapse'}}>
@@ -1878,11 +1878,109 @@ function GabungPart({ partId, namaPart, onSelesai }:{ partId:number; namaPart:st
   );
 }
 
+type StoreBarcodePart = { id:number|string; nama_part?:string|null; stok_saat_ini?:number|string|null };
+type StoreRequestBarcode = {
+  id:number;
+  spare_part_id?:number|string|null;
+  part_nama?:string|null;
+  jumlah?:number|string|null;
+  status?:string;
+  alasan_tolak?:string|null;
+  teknisi_nama?:string|null;
+  jumlah_disiapkan?:number|null;
+  jumlah_dikembalikan?:number|null;
+  jumlah_belum_kembali?:number|null;
+};
+const normalisasiPartNama=(value:unknown)=>String(value||'').trim().replace(/\s+/g,' ').toLowerCase();
+
+function PartIdScanner({ onScan, error, hint }:{ onScan:(partId:string)=>void; error?:string; hint:string }) {
+  const [value,setValue]=useState('');
+  const [cameraScan,setCameraScan]=useState(false);
+  const [cameraError,setCameraError]=useState('');
+  const videoRef=useRef<HTMLVideoElement|null>(null);
+  const onScanRef=useRef(onScan);
+  useEffect(()=>{onScanRef.current=onScan;},[onScan]);
+  useEffect(()=>{
+    if(!cameraScan)return;
+    let batal=false;
+    let controls:{stop:()=>void}|null=null;
+    const reader=new BrowserMultiFormatOneDReader();
+    const mulai=async()=>{
+      try{
+        const video=videoRef.current;
+        if(!video)throw new Error('Video kamera tidak tersedia.');
+        controls=await reader.decodeFromVideoDevice(undefined,video,(hasil,_error,scannerControls)=>{
+          if(batal||!hasil)return;
+          scannerControls.stop();
+          setValue('');
+          setCameraError('');
+          onScanRef.current(hasil.getText().trim());
+          setCameraScan(false);
+        });
+        if(batal)controls.stop();
+      }catch(err){
+        if(!batal){
+          const nama=err instanceof DOMException?err.name:'';
+          setCameraError(nama==='NotAllowedError'||nama==='SecurityError'
+            ?'Izin kamera ditolak. Izinkan kamera di browser lalu coba lagi.'
+            :nama==='NotFoundError'
+              ?'Kamera tidak ditemukan. Gunakan scanner USB/Bluetooth atau masukkan Part ID manual.'
+              :'Gagal membuka kamera. Periksa izin kamera lalu coba lagi.');
+          setCameraScan(false);
+        }
+      }
+    };
+    void mulai();
+    return ()=>{
+      batal=true;
+      controls?.stop();
+    };
+  },[cameraScan]);
+  const submit=()=>{
+    const kode=value.trim();
+    if(!kode)return;
+    setValue('');
+    setCameraError('');
+    onScanRef.current(kode);
+  };
+  return (
+    <div>
+      <label style={{...G.lbl,marginTop:'8px'}}>Scan barcode / Part ID</label>
+      <div style={{display:'flex',gap:'8px'}}>
+        <input style={{...G.inp,fontFamily:'monospace'}} value={value} onChange={e=>{setValue(e.target.value);setCameraError('');}} onKeyDown={e=>{if(e.key==='Enter'){e.preventDefault();submit();}}} placeholder="Scan atau masukkan Part ID..." autoComplete="off" autoFocus/>
+        <button type="button" className="mcc-btn-secondary" onClick={submit}>Cari</button>
+        <button type="button" className="mcc-btn-primary" onClick={()=>{setCameraError('');setCameraScan(true);}}>📷 Kamera</button>
+      </div>
+      <div style={{fontSize:'11px',color:'var(--mcc-text-muted)',marginTop:'4px'}}>{hint}</div>
+      {cameraScan&&<div style={{border:'1px solid var(--mcc-border)',borderRadius:'8px',padding:'10px',marginTop:'8px'}}>
+        <video ref={videoRef} autoPlay muted playsInline style={{width:'100%',maxHeight:'260px',objectFit:'cover',background:'#111',borderRadius:'6px'}}/>
+        <div style={{fontSize:'12px',color:'var(--mcc-text-muted)',marginTop:'6px'}}>Arahkan kamera ke barcode Part ID.</div>
+        <button type="button" className="mcc-btn-secondary" style={{marginTop:'8px'}} onClick={()=>setCameraScan(false)}>Tutup kamera</button>
+      </div>}
+      {(cameraError||error)&&<div role="alert" style={{marginTop:'6px',fontSize:'12px',color:'#c62828'}}>{cameraError||error}</div>}
+    </div>
+  );
+}
+
 /* Part In: pilih part dari master data (Kelola part). Data part hanya ditampilkan, tidak bisa diubah di sini. */
-function PilihPartIn({ parts, nilai, onPilih, onKeMaster }:{ parts:any[]; nilai:string; onPilih:(p:any|null)=>void; onKeMaster:()=>void }) {
-  const [q,setQ]=useState('');
+type PartSelectorItem = {
+  id:number|string;
+  nama_part?:string|null;
+  kode_12nc?:string|null;
+  merk?:string|null;
+  nomor_bin?:string|null;
+  stok_saat_ini?:number|string|null;
+  reorder_point?:number|string|null;
+  is_consumable?:boolean|number;
+};
+
+function PilihPartMaster({ parts, nilai, onPilih, onKeMaster }:{ parts:PartSelectorItem[]; nilai:string; onPilih:(p:PartSelectorItem|null)=>void; onKeMaster:()=>void }) {
+  const [scanError,setScanError]=useState('');
+  const [query,setQuery]=useState('');
   const [mesinData,setMesinData]=useState<{partId:number|string;names:string[]}|null>(null);
-  const dipilih=nilai?parts.find((p:any)=>String(p.id)===String(nilai))||null:null;
+  const dipilih=nilai?parts.find(p=>String(p.id)===String(nilai))||null:null;
+  const queryNormal=query.trim().toLowerCase();
+  const hasilManual=queryNormal?parts.filter(p=>[p.id,p.nama_part,p.kode_12nc].some(v=>String(v??'').toLowerCase().includes(queryNormal))).slice(0,8):[];
   const pid=dipilih?.id;
   const mesin=pid!=null&&mesinData&&mesinData.partId===pid?mesinData.names:null;
   useEffect(()=>{
@@ -1891,9 +1989,21 @@ function PilihPartIn({ parts, nilai, onPilih, onKeMaster }:{ parts:any[]; nilai:
     fetch(`/api/jatah?part=${pid}`).then(r=>r.json()).then(d=>{if(batal)return;const daftar:string[]=(d.rows||[]).map((r:any)=>r.nama).filter(Boolean);if(!daftar.length&&d.part?.mesin_utama)daftar.push(d.part.mesin_utama);setMesinData({partId:pid,names:daftar});}).catch(()=>{if(!batal)setMesinData({partId:pid,names:[]});});
     return ()=>{batal=true;};
   },[pid]);
-  const norm=(v:any)=>String(v??'').replace(/\s+/g,' ').trim().toLowerCase();
-  const kata=norm(q);
-  const hasil=kata?parts.filter((p:any)=>norm(p.nama_part).includes(kata)||norm(p.kode_12nc).includes(kata)||norm(p.nomor_bin).includes(kata)).slice(0,8):[];
+  const pilihBarcode=(kode:string)=>{
+    const scan=kode.trim().toLowerCase();
+    const byId=parts.filter(p=>String(p.id).trim()===kode.trim());
+    const byCode=parts.filter(p=>String(p.kode_12nc||'').trim().toLowerCase()===scan);
+    const cocok=byId.length?byId:byCode;
+    if(cocok.length===1){
+      onPilih(cocok[0]);
+      setQuery('');
+      setScanError('');
+    }else{
+      setScanError(cocok.length>1
+        ?`Barcode "${kode}" cocok dengan beberapa part. Gunakan Part ID atau pilih manual.`
+        :`Barcode "${kode}" tidak ditemukan. Scan Part ID/12NC atau pilih part manual.`);
+    }
+  };
   const baris=(l:string,v:any)=><div style={{display:'flex',gap:'8px',fontSize:'13px'}}><span style={{width:'92px',flexShrink:0,color:'var(--mcc-text-muted)'}}>{l}</span><span style={{fontWeight:600,minWidth:0,overflowWrap:'anywhere'}}>{v}</span></div>;
   if(dipilih){
     const low=(dipilih.stok_saat_ini??0)<=(dipilih.reorder_point??0);
@@ -1903,13 +2013,13 @@ function PilihPartIn({ parts, nilai, onPilih, onKeMaster }:{ parts:any[]; nilai:
         <div style={{border:'1px solid rgba(11,94,215,0.35)',background:'rgba(11,94,215,0.05)',borderRadius:'8px',padding:'12px 14px',display:'flex',flexDirection:'column',gap:'6px'}}>
           <div style={{display:'flex',alignItems:'flex-start',justifyContent:'space-between',gap:'10px'}}>
             <div style={{fontSize:'15px',fontWeight:700,minWidth:0}}>{dipilih.nama_part}{dipilih.is_consumable?<span style={{fontSize:'11px',fontWeight:600,color:'#b45309',marginLeft:'6px'}}>consumable</span>:null}</div>
-            <button type="button" className="mcc-link-btn" onClick={()=>{onPilih(null);setQ('');}}>Ganti part</button>
+            <button type="button" className="mcc-link-btn" onClick={()=>{setQuery('');setScanError('');onPilih(null);}}>Ganti part</button>
           </div>
           {baris('12NC',dipilih.kode_12nc||'-')}
           {baris('Merk',dipilih.merk||'-')}
           {baris('Rak',dipilih.nomor_bin||'-')}
           {baris('Stok / min',<span style={{color:low?'#c62828':undefined}}>{dipilih.stok_saat_ini??0} / {dipilih.reorder_point??0}</span>)}
-          {baris('Dipakai di',mesin===null?'Memuat...':mesin.length?mesin.join(', '):(dipilih.is_consumable?'Consumable (semua area)':'Belum punya mesin'))}
+          {baris('Dipakai di',mesin===null?'Memuat...':mesin.length?mesin.join(', '):(dipilih.is_consumable?'Consumable (semua area)':'General Part'))}
           <div style={{fontSize:'12px',color:'var(--mcc-text-muted)',marginTop:'4px'}}>Data part dari master. Ada yang salah? <button type="button" className="mcc-link-btn" style={{fontSize:'12px'}} onClick={onKeMaster}>Ubah di Kelola part</button></div>
         </div>
       </div>
@@ -1917,21 +2027,15 @@ function PilihPartIn({ parts, nilai, onPilih, onKeMaster }:{ parts:any[]; nilai:
   }
   return (
     <div>
-      <label style={G.lbl}>Spare part * <span style={{fontWeight:400,color:'var(--mcc-text-muted)'}}>(pilih dari master data)</span></label>
-      <input style={G.inp} value={q} onChange={e=>setQ(e.target.value)} placeholder="Cari nama, 12NC atau rak..."/>
-      {kata&&(hasil.length
-        ?<div style={{border:'1px solid #e6eaf0',borderRadius:'8px',marginTop:'6px',maxHeight:'280px',overflowY:'auto'}}>
-          {hasil.map((p:any,i:number)=>(
-            <button key={p.id} type="button" onClick={()=>{onPilih(p);setQ('');}} style={{display:'flex',width:'100%',justifyContent:'space-between',gap:'10px',padding:'9px 12px',border:'none',borderTop:i?'1px solid #eef1f5':'none',background:'transparent',cursor:'pointer',textAlign:'left',font:'inherit'}}>
-              <span style={{minWidth:0}}><span style={{fontWeight:600}}>{p.nama_part}</span><span style={{display:'block',fontSize:'12px',color:'var(--mcc-text-muted)'}}>{[p.kode_12nc,p.merk].filter(Boolean).join(' · ')||'-'}</span></span>
-              <span style={{fontSize:'12px',color:'var(--mcc-text-muted)',whiteSpace:'nowrap',textAlign:'right'}}>Rak {p.nomor_bin||'-'}<br/>stok {p.stok_saat_ini??0}</span>
-            </button>
-          ))}
-        </div>
-        :<div style={{marginTop:'6px',fontSize:'13px',lineHeight:1.5,padding:'10px 12px',borderRadius:'8px',background:'#fff8e6',border:'1px solid rgba(180,83,9,0.3)'}}>
-          Part &quot;<b>{q.trim()}</b>&quot; tidak ada di master data. Tambahkan dulu di Kelola part (nama, rak, mesin pemakai, min stok), lalu kembali ke Part In.
-          <div style={{marginTop:'6px'}}><button type="button" className="mcc-btn-secondary" onClick={onKeMaster}>Buka Kelola part</button></div>
-        </div>)}
+      <label style={G.lbl}>Spare part * <span style={{fontWeight:400,color:'var(--mcc-text-muted)'}}>(pilih manual atau scan barcode)</span></label>
+      <input type="search" style={G.inp} value={query} onChange={e=>setQuery(e.target.value)} placeholder="Cari nama part, 12NC, atau ID..." autoComplete="off"/>
+      {queryNormal&&<div style={{display:'flex',flexDirection:'column',gap:'6px',marginTop:'8px'}}>
+        {hasilManual.length?hasilManual.map(p=><button key={p.id} type="button" onClick={()=>{onPilih(p);setQuery('');setScanError('');}} style={{display:'flex',justifyContent:'space-between',alignItems:'center',gap:'10px',padding:'9px 11px',border:'1px solid var(--mcc-border)',borderRadius:'7px',background:'#fff',textAlign:'left',cursor:'pointer'}}>
+          <span style={{minWidth:0}}><b>{p.nama_part||'Part tanpa nama'}</b><span style={{display:'block',fontSize:'11px',color:'var(--mcc-text-muted)'}}>ID {p.id}{p.kode_12nc?` · 12NC ${p.kode_12nc}`:''}</span></span>
+          <span style={{fontSize:'11px',whiteSpace:'nowrap',color:'var(--mcc-text-muted)'}}>Stok {p.stok_saat_ini??0}</span>
+        </button>):<div style={{fontSize:'12px',color:'var(--mcc-text-muted)',padding:'6px 0'}}>Part tidak ditemukan di master data.</div>}
+      </div>}
+      <PartIdScanner onScan={pilihBarcode} error={scanError} hint="Scan barcode berisi Part ID atau 12NC. Scanner USB/Bluetooth dan kamera didukung."/>
     </div>
   );
 }
@@ -2077,7 +2181,7 @@ function MasterMesin({ onTampilanLama, onPartsBerubah }:{ onTampilanLama:()=>voi
   const [error,setError]=useState('');
   const [siap,setSiap]=useState(false);
   const [lihatSembunyi,setLihatSembunyi]=useState(false);
-  // navigasi: area -> jenis ; atau daftar "tanpa mesin"
+  // navigasi: area -> jenis ; atau daftar General Part
   const [area,setArea]=useState<'Molding'|'Non-molding'|null>(null);
   const [jenisId,setJenisId]=useState<number|null>(null);
   const [modeTanpa,setModeTanpa]=useState(false);
@@ -2214,7 +2318,7 @@ function MasterMesin({ onTampilanLama, onPartsBerubah }:{ onTampilanLama:()=>voi
       {/* Breadcrumb + aksi umum */}
       {!modeMold&&<div style={{display:'flex',alignItems:'center',gap:'8px',flexWrap:'wrap',fontSize:'15px',color:'var(--mcc-text-muted)'}}>
         {crumb('Master Data',(area||modeTanpa||modeCons)?()=>{setArea(null);setJenisId(null);setModeTanpa(false);setModeCons(false);}:undefined)}
-        {modeTanpa&&<><span>›</span>{crumb('Part belum punya mesin')}</>}
+        {modeTanpa&&<><span>›</span>{crumb('General Part')}</>}
         {modeCons&&<><span>›</span>{crumb('Consumable part')}</>}
         {area&&<><span>›</span>{crumb(area,jenisId?()=>setJenisId(null):undefined)}</>}
         {jenisAktif&&<><span>›</span>{crumb(jenisAktif.nama)}</>}
@@ -2242,7 +2346,7 @@ function MasterMesin({ onTampilanLama, onPartsBerubah }:{ onTampilanLama:()=>voi
             );
           })}
           <button type="button" onClick={()=>setModeTanpa(true)} style={{...G.card,padding:'24px',textAlign:'left',font:'inherit',cursor:'pointer',display:'flex',flexDirection:'column',gap:'6px',borderColor:tanpaMesin?'#f0d9a8':undefined,background:tanpaMesin?'#fffaf0':undefined}}>
-            <span style={{fontSize:'20px',fontWeight:700,color:'var(--mcc-text)'}}>Part belum punya mesin</span>
+            <span style={{fontSize:'20px',fontWeight:700,color:'var(--mcc-text)'}}>General Part</span>
             <span style={{fontSize:'14px',color:tanpaMesin?'#8a5a00':'var(--mcc-text-muted)'}}>{tanpaMesin} part · belum tampil di web Teknisi</span>
           </button>
           <button type="button" onClick={()=>{if(!infoCons)return kabar('err','Jalankan migrasi 16 dulu untuk fitur consumable part');setModeCons(true);}} style={{...G.card,padding:'24px',textAlign:'left',font:'inherit',cursor:'pointer',display:'flex',flexDirection:'column',gap:'6px',borderColor:'#f3d9b1',background:'#fffaf3'}}>
@@ -2361,11 +2465,11 @@ function MasterMesin({ onTampilanLama, onPartsBerubah }:{ onTampilanLama:()=>voi
         </>
       )}
 
-      {/* DAFTAR PART (jenis mesin atau tanpa mesin) */}
+      {/* DAFTAR PART (jenis mesin atau General Part) */}
       {(jenisAktif||modeTanpa||modeCons)&&(
         <section style={{...G.card,padding:'16px',display:'flex',flexDirection:'column',gap:'12px'}}>
           <div style={{display:'flex',gap:'8px',alignItems:'center',flexWrap:'wrap'}}>
-            <h3 style={{margin:0,fontSize:'16px',fontWeight:700,flex:1}}>{modeTanpa?'Part belum punya mesin':modeCons?'Consumable part':`Spare part ${jenisAktif!.nama}`}{parts?` (${parts.length})`:''}</h3>
+            <h3 style={{margin:0,fontSize:'16px',fontWeight:700,flex:1}}>{modeTanpa?'General Part':modeCons?'Consumable part':`Spare part ${jenisAktif!.nama}`}{parts?` (${parts.length})`:''}</h3>
             <input style={{...G.inp,width:'260px'}} placeholder="Cari nama, 12NC, bin, kategori" value={cari} onChange={e=>setCari(e.target.value)}/>
             {(jenisAktif||modeCons)&&!formPart&&<button type="button" className="mcc-btn-primary" onClick={()=>{setFormPart({...PART_KOSONG,is_consumable:modeCons});setRakPart({kode:'',tingkat:''});}}>+ Part baru</button>}
           </div>
@@ -2775,7 +2879,7 @@ function RiwayatMesin({ onTampilanLama }:{ onTampilanLama:()=>void }) {
   const pilihJenis=(id:number|'tanpa'|null)=>{setJenisId(id);setUnitId('semua');setBukaPart(null);};
 
   const semua=(rows||[]).filter(r=>tipe==='semua'||r.tipe===tipe);
-  const areaOf=(r:any)=>r.area||'Tanpa mesin';
+  const areaOf=(r:any)=>!r.area||r.area==='Tanpa mesin'||r.area==='kosong'?'General Part':r.area;
   const ringkas=(list:any[])=>({
     masuk:list.filter(r=>r.tipe==='in').reduce((s,r)=>s+r.jumlah,0),
     keluar:list.filter(r=>r.tipe==='out').reduce((s,r)=>s+r.jumlah,0),
@@ -2793,7 +2897,7 @@ function RiwayatMesin({ onTampilanLama }:{ onTampilanLama:()=>void }) {
   const perPart=Array.from(grupPart.entries())
     .map(([id,list])=>({id,nama:list[0].nama_part||'(part terhapus)',kode:list[0].kode_12nc,bin:list[0].nomor_bin,list,x:ringkas(list)}))
     .sort((a,b)=>b.x.keluar-a.x.keluar||b.x.n-a.x.n);
-  const namaJenis=jenisId==='tanpa'?'Belum punya mesin':jenisList.find(([id])=>id===jenisId)?.[1]||semua.find(r=>r.jenis_id===jenisId)?.jenis_nama;
+  const namaJenis=jenisId==='tanpa'?'General Part':jenisList.find(([id])=>id===jenisId)?.[1]||semua.find(r=>r.jenis_id===jenisId)?.jenis_nama;
 
   const exportCSV=()=>{
     const esc=(v:any)=>{const s=String(v??'');return /[;"\n]/.test(s)?`"${s.replace(/"/g,'""')}"`:s;};
@@ -2854,10 +2958,10 @@ function RiwayatMesin({ onTampilanLama }:{ onTampilanLama:()=>void }) {
       {/* Level 0: area */}
       {rows&&!area&&(
         <div style={{display:'grid',gridTemplateColumns:'repeat(3,minmax(0,1fr))',gap:'16px'}}>
-          {['Molding','Non-molding','Tanpa mesin'].map(a=>{
+          {['Molding','Non-molding','General Part'].map(a=>{
             const list=semua.filter(r=>areaOf(r)===a); const x=ringkas(list);
             return (
-              <button key={a} type="button" style={kartu} onClick={()=>{setArea(a);if(a==='Tanpa mesin')pilihJenis('tanpa');}}>
+              <button key={a} type="button" style={kartu} onClick={()=>{setArea(a);if(a==='General Part')pilihJenis('tanpa');}}>
                 <span style={{fontSize:'19px',fontWeight:700,color:'var(--mcc-text)'}}>{a}</span>
                 <span style={{fontSize:'13px',color:'var(--mcc-text-muted)'}}>{x.n} transaksi</span>
                 <AngkaRiwayat x={x}/>
@@ -3019,7 +3123,7 @@ function KatalogMaster({ partsList, riwayatMasuk=[], onTampilanLama }:{ partsLis
   const hasilGlobal=q&&jenisId==null?partsList.filter(cocok).filter(p=>!hanyaWarning||warn(p)).slice(0,100):null;
   const jenisNama=(id:number|string|undefined):string|undefined=>jenis.find(j=>j.id===id)?.nama;
   const tampil=(parts||[]).filter(cocok).filter(p=>!hanyaWarning||warn(p));
-  const aktif=jenisId==='none'?{nama:'Belum punya mesin'}:jenisId==='consumable'?{nama:'Consumable part'}:jenis.find(j=>j.id===jenisId);
+  const aktif=jenisId==='none'?{nama:'General Part'}:jenisId==='consumable'?{nama:'Consumable part'}:jenis.find(j=>j.id===jenisId);
   const crumb=(t:string,f?:()=>void)=>f?<button type="button" className="mcc-link-btn" onClick={f}>{t}</button>:<span style={{fontWeight:700,color:'var(--mcc-text)'}}>{t}</span>;
   return (
     <div style={{padding:'24px 32px',display:'flex',flexDirection:'column',gap:'16px'}}>
@@ -3049,7 +3153,7 @@ function KatalogMaster({ partsList, riwayatMasuk=[], onTampilanLama }:{ partsLis
             <span style={{fontSize:'14px',color:'var(--mcc-text-muted)'}}>Part habis pakai yang sering diambil (semua mesin)</span>
           </button>
           <button type="button" onClick={()=>setJenisId('none')} style={{...G.card,padding:'24px',textAlign:'left',font:'inherit',cursor:'pointer',display:'flex',flexDirection:'column',gap:'6px'}}>
-            <span style={{fontSize:'20px',fontWeight:700,color:'var(--mcc-text)'}}>General part</span>
+            <span style={{fontSize:'20px',fontWeight:700,color:'var(--mcc-text)'}}>General Part</span>
             <span style={{fontSize:'14px',color:'var(--mcc-text-muted)'}}>Part yang belum ditetapkan ke mesin di Master Data</span>
           </button>
         </div>
@@ -3079,7 +3183,6 @@ function KatalogMaster({ partsList, riwayatMasuk=[], onTampilanLama }:{ partsLis
 
 // ===== Kelola user per mesin (bagian) + pencarian =====
 // ===== Kelola role pengguna (tabel UserRole, migrasi 15) =====
-const ROLE_BAWAAN=[{kode:'LT',nama:'Leader Teknisi',warna:'#1e7e34'},{kode:'TL',nama:'Team Leader',warna:'#6d28d9'},{kode:'TO',nama:'Teknisi Operator',warna:'#0f766e'},{kode:'teknisi',nama:'Teknisi',warna:'#1e7e34'},{kode:'admin',nama:'Admin',warna:'#0b5ed7'}];
 function KelolaRole({ roles, onBerubah, onTutup, error }:{ roles:any[]; onBerubah:()=>void; onTutup:()=>void; error?:string }) {
   const [f,setF]=useState<{kode:string;nama:string;warna:string;kode_lama?:string}|null>(null);
   const [sibuk,setSibuk]=useState(false); const [pesan,setPesan]=useState<{t:'ok'|'err';s:string}|null>(null);
@@ -3787,30 +3890,19 @@ export default function AdminPage() {
   const [profilePhoto, setProfilePhoto] = useState<string|null>(null);
   const profileFileRef = useRef<HTMLInputElement>(null);
 
-  const [showPrepareModal, setShowPrepareModal] = useState<{ requestId: number; requestData: any } | null>(null);
+  const [showPrepareModal, setShowPrepareModal] = useState<{ requestId: number; requestData: StoreRequestBarcode|null } | null>(null);
   const [preparePhoto, setPreparePhoto] = useState<string>('');
   const [prepareNote, setPrepareNote] = useState<string>('');
   const [prepareError, setPrepareError] = useState<string>('');
+  const [prepareScanError, setPrepareScanError] = useState<string>('');
+  const [preparedScanPart, setPreparedScanPart] = useState<StoreBarcodePart|null>(null);
+  const [prepareQty, setPrepareQty] = useState('');
   const [preparingRequestId, setPreparingRequestId] = useState<number | null>(null);
-
-  useEffect(() => {
-    // Load persisted leader data
-    try {
-      const savedMoldingSup = localStorage.getItem('mcc_moldingSupervisor');
-      const savedNMSup = localStorage.getItem('mcc_nmSupervisor');
-      if (savedMoldingSup) setMoldingSupervisor(savedMoldingSup);
-      if (savedNMSup) setNonMoldingSupervisor(savedNMSup);
-      const savedMolding = localStorage.getItem('mcc_moldingTL');
-      const savedNonMolding = localStorage.getItem('mcc_nonMoldingTeknisi');
-      if (savedMolding) setMoldingTLList(JSON.parse(savedMolding));
-      if (savedNonMolding) setNonMoldingTeknisi(JSON.parse(savedNonMolding));
-      // Load mesin data
-      const savedMesinMolding = localStorage.getItem('mcc_mesinMolding');
-      const savedMesinNM = localStorage.getItem('mcc_mesinNonMolding');
-      if (savedMesinMolding) setMesinMoldingData(JSON.parse(savedMesinMolding));
-      if (savedMesinNM) setMesinNonMoldingData(JSON.parse(savedMesinNM));
-    } catch {}
-  }, []);
+  const [requestReturnTarget, setRequestReturnTarget] = useState<StoreRequestBarcode|null>(null);
+  const [requestReturnScanPart, setRequestReturnScanPart] = useState<StoreBarcodePart|null>(null);
+  const [requestReturnQty, setRequestReturnQty] = useState('');
+  const [requestReturnError, setRequestReturnError] = useState('');
+  const [returningRequestId, setReturningRequestId] = useState<number|null>(null);
 
   useEffect(() => {
     const saved = sessionStorage.getItem('mcc_login');
@@ -3835,15 +3927,34 @@ export default function AdminPage() {
 
   const handleLogout = () => {
     sessionStorage.removeItem('mcc_login');
+    setPartOutAdminPassword('');
+    setPartOutManualStage('hidden');
     setShowLogout(false);
     window.location.replace('/login');
   };
 
   const [activePage, setActivePage] = useState('dashboard');
+  const [openNavGroup, setOpenNavGroup] = useState<string|null>(null);
+  useEffect(()=>{
+    const activeGroup=NAV_GROUPS.find(group=>group.ids.includes(activePage));
+    if(activeGroup)setOpenNavGroup(activeGroup.id);
+  },[activePage]);
   const [, setVersiJam] = useState(0);
   // Daftar lengkap part aktif dari master (sama dengan Kelola part) untuk Part In
   const [partsMaster, setPartsMaster] = useState<any[]|null>(null);
-  const muatPartsMaster=()=>fetch('/api/mesin?parts=all',{cache:'no-store'}).then(r=>r.json()).then(d=>{if(d?.success&&Array.isArray(d.data))setPartsMaster(d.data);}).catch(()=>{});
+  const muatPartsMaster=async()=>{
+    try{
+      const res=await fetch('/api/mesin?parts=all',{cache:'no-store'});
+      const d=await res.json();
+      if(!res.ok||!d?.success||!Array.isArray(d.data)){
+        showMsg('err',d?.error||'Gagal memuat daftar spare part dari API.');
+        return;
+      }
+      setPartsMaster(d.data);
+    }catch{
+      showMsg('err','Tidak dapat menghubungi API untuk memuat daftar spare part.');
+    }
+  };
   useEffect(()=>{fetch('/api/waktu').then(r=>r.json()).then(d=>{const k=Number(d?.koreksi_ms)||0;if(k!==KOREKSI_DB_MS){KOREKSI_DB_MS=k;setVersiJam(v=>v+1);}}).catch(()=>{});},[]);
   const [pageAnim, setPageAnim]     = useState('in');
   const prevPage = useRef('dashboard');
@@ -3877,7 +3988,8 @@ export default function AdminPage() {
   const [masterLama, setMasterLama] = useState(false);
   const [riwayatLama, setRiwayatLama] = useState(false);
   const [katalogLama, setKatalogLama] = useState(false); // Katalog baru (Master Data) sebagai default
-  const [mesinJenisList, setMesinJenisList] = useState<any[]>([]); // Tahap 4: Riwayat per mesin sebagai default // Tahap 2: Master Data baru (DB) sebagai default
+  const [mesinJenisList, setMesinJenisList] = useState<JenisMesin[]>([]);
+  const [mesinUnitList, setMesinUnitList] = useState<UnitMesin[]>([]);
   const [showTambahMesin, setShowTambahMesin] = useState(false);
   const [partImportFiles, setPartImportFiles] = useState<{name:string;size:string;progress:number;status:'uploading'|'done'|'error';rows?:any[]}[]>([]);
   const [isDragOverPart, setIsDragOverPart] = useState(false);
@@ -3885,50 +3997,12 @@ export default function AdminPage() {
   const partImportRef = useRef<HTMLInputElement>(null);
   const [editMesin, setEditMesin] = useState<any|null>(null);
   const [formMesin, setFormMesin] = useState({nama:'',emoji:'⚙️',color:'#0b5ed7',jenis:'molding' as 'molding'|'nonmolding',tl:'',keterangan:''});
-  const [mesinMoldingData, setMesinMoldingData] = useState([
-    {nama:'Soother B2',emoji:'🧸',color:'#0b5ed7',jenis:'molding',tl:'TL Soother B2',keterangan:'Mesin assembly soother utama'},
-    {nama:'LSR',emoji:'💧',color:'#1e7e34',jenis:'molding',tl:'TL Soother B2',keterangan:'Liquid Silicone Rubber'},
-    {nama:'Aoki',emoji:'💨',color:'#8a5a00',jenis:'molding',tl:'TL AOKI',keterangan:'Stretch blow molding'},
-    {nama:'Haitian 1K',emoji:'🏭',color:'#6d28d9',jenis:'molding',tl:'TL AOKI',keterangan:'Injection molding 1 komponen'},
-    {nama:'Haitian 2K',emoji:'🏭',color:'#6d28d9',jenis:'molding',tl:'TL AOKI',keterangan:'Injection molding 2 komponen'},
-    {nama:'Maintenance Mold',emoji:'🔩',color:'#1e7e34',jenis:'molding',tl:'TL Maintenance Mold',keterangan:'Perawatan cetakan mold'},
-    {nama:'Maintenance Machine',emoji:'⚙️',color:'#8a5a00',jenis:'molding',tl:'TL Maintenance Mold',keterangan:'Perawatan mesin umum'},
-    {nama:'Feeder',emoji:'📦',color:'#0b5ed7',jenis:'molding',tl:'TL Soother B2',keterangan:'Pengisian material'},
-  ]);
-  const [mesinNonMoldingData, setMesinNonMoldingData] = useState([
-    {nama:'CMYK 1',emoji:'🖨️',color:'#c2410c',jenis:'nonmolding',tl:'EDI SUSILO',keterangan:'Mesin cetak CMYK unit 1'},
-    {nama:'CMYK 2',emoji:'🖨️',color:'#c2410c',jenis:'nonmolding',tl:'EDI SUSILO',keterangan:'Mesin cetak CMYK unit 2'},
-    {nama:'GAIYA MANUAL 1',emoji:'🤖',color:'#0e7490',jenis:'nonmolding',tl:'EDI SUSILO',keterangan:'Gaiya manual unit 1'},
-    {nama:'GAIYA MANUAL 2',emoji:'🤖',color:'#0e7490',jenis:'nonmolding',tl:'EDI SUSILO',keterangan:'Gaiya manual unit 2'},
-    {nama:'GAIYA AUTO',emoji:'🤖',color:'#0e7490',jenis:'nonmolding',tl:'EDI SUSILO',keterangan:'Gaiya otomatis'},
-
-    {nama:'TAMPON 1',emoji:'🖱️',color:'#6d28d9',jenis:'nonmolding',tl:'RIDWAN HUTASOIT',keterangan:'Tampon printing unit 1'},
-    {nama:'TAMPON 2',emoji:'🖱️',color:'#6d28d9',jenis:'nonmolding',tl:'RIDWAN HUTASOIT',keterangan:'Tampon printing unit 2'},
-    {nama:'TAMPON 3',emoji:'🖱️',color:'#6d28d9',jenis:'nonmolding',tl:'RIDWAN HUTASOIT',keterangan:'Tampon printing unit 3'},
-    {nama:'TAMPON 4',emoji:'🖱️',color:'#6d28d9',jenis:'nonmolding',tl:'RIDWAN HUTASOIT',keterangan:'Tampon printing unit 4'},
-    {nama:'TAMPON 5',emoji:'🖱️',color:'#6d28d9',jenis:'nonmolding',tl:'RIDWAN HUTASOIT',keterangan:'Tampon printing unit 5'},
-    {nama:'TAMPON 6',emoji:'🖱️',color:'#6d28d9',jenis:'nonmolding',tl:'RIDWAN HUTASOIT',keterangan:'Tampon printing unit 6'},
-    {nama:'TAMPON 7',emoji:'🖱️',color:'#6d28d9',jenis:'nonmolding',tl:'RIDWAN HUTASOIT',keterangan:'Tampon printing unit 7'},
-    {nama:'TAMPON 8',emoji:'🖱️',color:'#6d28d9',jenis:'nonmolding',tl:'RIDWAN HUTASOIT',keterangan:'Tampon printing unit 8'},
-    {nama:'TAMPON 9',emoji:'🖱️',color:'#6d28d9',jenis:'nonmolding',tl:'RIDWAN HUTASOIT',keterangan:'Tampon printing unit 9'},
-    {nama:'TAMPON 10',emoji:'🖱️',color:'#6d28d9',jenis:'nonmolding',tl:'RIDWAN HUTASOIT',keterangan:'Tampon printing unit 10'},
-    {nama:'TAMPON 11',emoji:'🖱️',color:'#6d28d9',jenis:'nonmolding',tl:'RIDWAN HUTASOIT',keterangan:'Tampon printing unit 11'},
-    {nama:'TAMPON 12',emoji:'🖱️',color:'#6d28d9',jenis:'nonmolding',tl:'RIDWAN HUTASOIT',keterangan:'Tampon printing unit 12'},
-    {nama:'Batch Down',emoji:'🔧',color:'#0b5ed7',jenis:'nonmolding',tl:'ARDIAN KURNIAWAN',keterangan:'Batch down assembly'},
-    {nama:'Flowthrough',emoji:'🔧',color:'#0b5ed7',jenis:'nonmolding',tl:'ARDIAN KURNIAWAN',keterangan:'Flowthrough assembly'},
-    {nama:'External Siliting 1',emoji:'✂️',color:'#0f766e',jenis:'nonmolding',tl:'ARDIAN KURNIAWAN',keterangan:'External slitting unit 1'},
-    {nama:'External Siliting 2',emoji:'✂️',color:'#0f766e',jenis:'nonmolding',tl:'ARDIAN KURNIAWAN',keterangan:'External slitting unit 2'},
-    {nama:'External Siliting 3',emoji:'✂️',color:'#0f766e',jenis:'nonmolding',tl:'ARDIAN KURNIAWAN',keterangan:'External slitting unit 3'},
-    {nama:'External Siliting 4',emoji:'✂️',color:'#0f766e',jenis:'nonmolding',tl:'ARDIAN KURNIAWAN',keterangan:'External slitting unit 4'},
-    {nama:'External Siliting 5',emoji:'✂️',color:'#0f766e',jenis:'nonmolding',tl:'ARDIAN KURNIAWAN',keterangan:'External slitting unit 5'},
-  ]);
   const [showPartForm, setShowPartForm] = useState(false);
   const [editPart, setEditPart]     = useState<any|null>(null);
   const [formPart, setFormPart]     = useState({ nama_part:'',nama:'',kode_12nc:'',kategori:'Mold',mesin:'',lokasi_simpan:'Spare Part Rack',nomor_bin:'',stok_saat_ini:'',reorder_point:'',is_critical:false });
   // ── Lokasi rak untuk form (Tahap 1) ──
   const [lokasiData, setLokasiData] = useState<{rak:RakInfo[];bins:BinInfo[]}>({rak:[],bins:[]});
   const [partRak, setPartRak]       = useState({kode:'',tingkat:''});
-  const [partOutText, setPartOutText] = useState('');
   const muatLokasi = () => fetch('/api/lokasi-rak').then(r=>r.json()).then(d=>{if(d.success)setLokasiData({rak:d.rak||[],bins:d.bins||[]});}).catch(()=>{});
   const binInfoOf = (bin:string) => { const b=bin.trim().toLowerCase(); return b?lokasiData.bins.find(x=>x.nomor_bin.toLowerCase()===b):undefined; };
   // Bin yang sudah dipetakan langsung mengisi rak-nya (admin tetap bisa menggantinya setelah itu)
@@ -3956,9 +4030,59 @@ export default function AdminPage() {
   const [form, setForm]             = useState({ nama:'',employee_id:'',role:'teknisi',rfid_tag:'',password:'',gender:'male' });
   const rfidBuf = useRef(''); const rfidTimer = useRef<ReturnType<typeof setTimeout>|null>(null);
   const showMsg = (type:'ok'|'err', text:string) => { setMsg({type,text}); setTimeout(()=>setMsg(null),3500); };
+  const muatMasterMesin = async () => {
+    try {
+      const d = await fetch('/api/mesin', { cache:'no-store' }).then(r=>r.json());
+      if (!d.success) { showMsg('err', d.error || 'Gagal memuat master mesin'); return; }
+      const jenis:JenisMesin[]=toArr(d.jenis);
+      setMesinJenisList(jenis);
+      setMesinUnitList(toArr(d.unit));
+      const kelompokkan=(area:string)=>Array.from(jenis.filter((mesin:any)=>mesin.area===area).reduce((groups:Map<string,any>,mesin:any)=>{
+        const nama=mesin.leader_nama||'Belum ditentukan';
+        const group=groups.get(nama)||{nama,inisial:nama.trim().split(/\s+/).map((kata:string)=>kata[0]||'').join('').slice(0,3).toUpperCase(),warna:'#ffffff',aksen:mesin.warna||'#0b5ed7',emoji:mesin.emoji||'⚙️',mesin:[]};
+        group.mesin.push(mesin.nama);
+        groups.set(nama,group);
+        return groups;
+      },new Map()).values());
+      setMoldingTLList(kelompokkan('Molding'));
+      setNonMoldingTeknisi(kelompokkan('Non-molding'));
+    } catch {
+      showMsg('err', 'Gagal menghubungi server saat memuat master mesin');
+    }
+  };
 
   const [formPartIn,   setFormPartIn]   = useState({ is_consumable:false, nama_part:'', kode_12nc:'', nomor_do:'', jumlah:'', nama_supplier:'', brand:'', nomor_bin:'', kategori:'', kondisi:'Baik', catatan:'', foto_url:'', jenis:'molding', nama_mesin:'', leader_teknisi:'', harga_satuan:'', mesin_bagi:[] as MesinBagi[], pindah_rak:false, spare_part_id:'' });
-  const allMesinList = ['Soother B2','LSR','Feeder','Aoki','Haitian 1K','Haitian 2K','Maintenance Mold','Maintenance Machine','Tampon Printing','Hairobotic','CMYK + Auto + Motorcable + GAIA','Lambert + Slitting + Fartech'];
+  const mesinUntukKartu=(mesin:any)=>({
+    id:mesin.id,
+    nama:mesin.nama,
+    emoji:mesin.emoji||'⚙️',
+    color:mesin.warna||'#0b5ed7',
+    jenis:mesin.area==='Molding'?'molding':'nonmolding',
+    area:mesin.area,
+    tl:mesin.leader_nama||'',
+    keterangan:mesin.keterangan||'',
+    foto_url:mesin.foto_url||null,
+  });
+  const mesinMoldingData=mesinJenisList.filter((mesin:any)=>mesin.area==='Molding').map(mesinUntukKartu);
+  const mesinNonMoldingData=mesinJenisList.filter((mesin:any)=>mesin.area==='Non-molding').map(mesinUntukKartu);
+  const allMesinList = [...new Set(mesinJenisList.map((mesin:any)=>String(mesin.nama||'').trim()).filter(Boolean))];
+  const isNonMoldingPart=(part:any)=>{
+    const jenisId=Number(part.mesin_jenis_id);
+    const jenis=mesinJenisList.find((mesin:any)=>Number(mesin.id)===jenisId);
+    if(jenis)return jenis.area==='Non-molding';
+    const namaMesin=String(part.mesin||'').trim().toLowerCase();
+    const cocok=mesinJenisList.find((mesin:any)=>namaMesin===String(mesin.nama||'').trim().toLowerCase());
+    return cocok?.area==='Non-molding';
+  };
+  const subMesinMap:Record<string,{id:number;nama:string;emoji:string;color:string}[]>=Object.fromEntries(mesinJenisList.map(mesin=>[
+    mesin.nama,
+    mesinUnitList.filter(unit=>Number(unit.jenis_id)===Number(mesin.id)).map(unit=>({
+      id:unit.id,
+      nama:unit.nomor_unit,
+      emoji:mesin.emoji||'⚙️',
+      color:mesin.warna||'#0b5ed7',
+    })),
+  ]));
   const [loadingPartIn, setLoadingPartIn] = useState(false);
   const [monitoringJenis, setMonitoringJenis] = useState<'semua'|'molding'|'nonmolding'>('semua');
   const [monitoringSemua, setMonitoringSemua] = useState(false); // false = hanya part warning, true = stok aktual semua part
@@ -3969,10 +4093,16 @@ export default function AdminPage() {
   const [importFiles, setImportFiles]   = useState<{name:string; size:string; progress:number; status:'uploading'|'done'|'error'}[]>([]);
   const [isDragOver, setIsDragOver]     = useState(false);
   const importFileRef = useRef<HTMLInputElement>(null);
-  const [formPartOut,  setFormPartOut]  = useState({ spare_part_nama:'', spare_part_id:'', teknisi_id:'', nomor_wo:'', jumlah:'', mesin_area:'', keterangan:'', jenis:'Koreksi salah input' });
-  const [loadingPartOut,setLoadingPartOut]=useState(false);
   const [historyPartIn, setHistoryPartIn]= useState<any[]>([]);
   const [historyPartOut,setHistoryPartOut]=useState<any[]>([]);
+  const [partOutManualStage,setPartOutManualStage]=useState<'hidden'|'unlock'|'form'>('hidden');
+  const [partOutAdminPassword,setPartOutAdminPassword]=useState('');
+  const [partOutUnlockError,setPartOutUnlockError]=useState('');
+  const [partOutUnlocking,setPartOutUnlocking]=useState(false);
+  const [partOutSubmitting,setPartOutSubmitting]=useState(false);
+  const partOutSubmitLock=useRef(false);
+  const [partOutSelected,setPartOutSelected]=useState<PartSelectorItem|null>(null);
+  const [formPartOut,setFormPartOut]=useState({nomor_wo:'',jumlah:'',mesin_area:'',keterangan:'',jenis:'Kebutuhan teknisi'});
   const [formReturn,   setFormReturn]   = useState({ ...RETURN_EMPTY });
   const [returnPartText, setReturnPartText] = useState('');
   const [showReturnCamera, setShowReturnCamera] = useState(false);
@@ -3995,25 +4125,45 @@ export default function AdminPage() {
   const [histSearch, setHistSearch] = useState('');
   const [laporanTahun, setLaporanTahun] = useState(new Date().getFullYear());
   const [laporanLoading, setLaporanLoading] = useState(false);
-  const [subMesinMap, setSubMesinMap] = useState<Record<string,{nama:string,emoji:string,color:string}[]>>(()=>{try{const s=localStorage.getItem('mcc_submesin');return s?JSON.parse(s):{}}catch{return {}}});
   const [showTambahSubMesin, setShowTambahSubMesin] = useState(false);
   const [subMesinParent, setSubMesinParent] = useState('');
-  const [formSubMesin, setFormSubMesin] = useState({nama:'',emoji:'⚙️',color:'#0b5ed7'});
+  const [formSubMesin, setFormSubMesin] = useState({nama:''});
   const [subMesinDrill, setSubMesinDrill] = useState<string|null>(null);
-  const saveSubMesinMap = (map: Record<string,{nama:string,emoji:string,color:string}[]>) => {
-    setSubMesinMap(map);
-    try{localStorage.setItem('mcc_submesin',JSON.stringify(map));}catch{}
-  };
   const [mesinImages, setMesinImages] = useState<Record<string,string>>(()=>{try{const s=localStorage.getItem('mcc_mesinImages');return s?JSON.parse(s):{}}catch{return {}}});
-  const [hiddenMesin, setHiddenMesin] = useState<string[]>(()=>{try{const s=localStorage.getItem('mcc_hiddenMesin');return s?JSON.parse(s):[]}catch{return []}});
   const mesinImgRef = useRef<Record<string,HTMLInputElement|null>>({});
   const saveMesinImage = (nama:string, url:string) => {
     setMesinImages(p=>{const n={...p,[nama]:url};try{localStorage.setItem('mcc_mesinImages',JSON.stringify(n));}catch{}return n;});
   };
   const deleteMesin = async (nama:string) => {
-    if(!await tanya(`Hapus mesin "${nama}" dari tampilan?`))return;
-    setHiddenMesin(p=>{const n=[...p,nama];try{localStorage.setItem('mcc_hiddenMesin',JSON.stringify(n));}catch{}return n;});
-    showMsg('ok',`✅ ${nama} dihapus`);
+    const mesin=mesinJenisList.find((item:any)=>item.nama===nama);
+    if(!mesin||!await tanya(`Sembunyikan mesin "${nama}" dari database?`))return;
+    try{
+      const d=await fetch('/api/mesin',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({aksi:'jenis_nonaktif',id:mesin.id,aktif:false})}).then(r=>r.json());
+      if(!d.success){showMsg('err',d.error||'Gagal menonaktifkan mesin');return;}
+      showMsg('ok',d.message||`${nama} disembunyikan`);
+      muatMasterMesin();
+    }catch{showMsg('err','Gagal menghubungi server saat menyembunyikan mesin');}
+  };
+  const simpanLeaderMesin=async(area:'Molding'|'Non-molding',namaLama:string|null,namaBaru:string,mesinDipilih:string[],warna?:string)=>{
+    const terpilih=new Set(mesinDipilih);
+    const terdampak=mesinJenisList.filter(mesin=>mesin.area===area&&(
+      (namaLama!==null&&mesin.leader_nama===namaLama)||terpilih.has(mesin.nama)
+    ));
+    try{
+      for(const mesin of terdampak){
+        const leader=terpilih.has(mesin.nama)?namaBaru.trim():null;
+        const result=await fetch('/api/mesin',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({
+          aksi:'jenis_simpan',id:mesin.id,area:mesin.area,nama:mesin.nama,emoji:mesin.emoji,
+          warna:terpilih.has(mesin.nama)&&warna?warna:mesin.warna,leader_nama:leader,keterangan:mesin.keterangan,is_active:mesin.is_active,
+        })}).then(r=>r.json());
+        if(!result.success){showMsg('err',result.error||`Gagal memperbarui penanggung jawab ${mesin.nama}`);return false;}
+      }
+      await muatMasterMesin();
+      return true;
+    }catch{
+      showMsg('err','Gagal menghubungi server saat menyimpan penanggung jawab mesin');
+      return false;
+    }
   };
   const [lang, setLang] = useState<'id'|'en'>('id');
   const t = (id:string, en:string) => lang==='id'?id:en;
@@ -4039,8 +4189,8 @@ export default function AdminPage() {
     if(activePage==='users')muatRole();
     if(activePage==='users')muatUsers();
     if(activePage==='parts'||activePage==='partin')muatLokasi();
-    if(activePage==='users'||activePage==='partin')fetch('/api/mesin').then(r=>r.json()).then(d=>{if(d.success)setMesinJenisList(d.jenis||[]);}).catch(()=>{});
-    if(activePage==='parts'||activePage==='dashboard'||activePage==='catalog'||activePage==='partin')fetch('/api/parts').then(r=>r.json()).then(d=>{const arr=toArr(d.data??d);if(arr.length>0)setPartsList(arr);}).catch(()=>{});
+    if(['users','partin','dashboard','parts','catalog','monitoring'].includes(activePage))muatMasterMesin();
+    if(activePage==='parts'||activePage==='dashboard'||activePage==='catalog'||activePage==='partin'||activePage==='partout')fetch('/api/parts').then(r=>r.json()).then(d=>{const arr=toArr(d.data??d);if(arr.length>0)setPartsList(arr);}).catch(()=>{});
   },[activePage]);
 
   useEffect(()=>{
@@ -4053,19 +4203,62 @@ export default function AdminPage() {
   },[scanMode,editUser]);
 
   const handleApprove=async(id:number)=>{
-    const req=requests.find((r:any)=>r.id===id);
+    const req=requests.find((r:StoreRequestBarcode)=>Number(r.id)===id);
     setShowPrepareModal({ requestId: id, requestData: req || null });
     setPreparePhoto('');
     setPrepareNote('');
+    setPrepareError('');
+    setPrepareScanError('');
+    setPreparedScanPart(null);
+    setPrepareQty(String(Number(req?.jumlah)||''));
+  };
+
+  const handlePrepareBarcode=(scannedId:string)=>{
+    const request=showPrepareModal?.requestData;
+    const scanned=partsList.find((p:StoreBarcodePart)=>String(p.id)===String(Number(scannedId)));
+    if(!scanned){
+      setPreparedScanPart(null);
+      setPrepareScanError(`Part ID "${scannedId}" tidak ditemukan di master data.`);
+      return;
+    }
+    const expectedId=Number(request?.spare_part_id)||0;
+    const nameMatches=partsList.filter((p:StoreBarcodePart)=>normalisasiPartNama(p.nama_part)===normalisasiPartNama(request?.part_nama));
+    const cocok=expectedId?Number(scanned.id)===expectedId:nameMatches.length===1&&Number(nameMatches[0].id)===Number(scanned.id);
+    if(!cocok){
+      setPreparedScanPart(null);
+      setPrepareScanError(expectedId
+        ?`Barcode tidak cocok. Request meminta Part ID ${expectedId}, tetapi yang discan ${scanned.id}. Stok belum berubah.`
+        :'Part pada request belum terhubung secara unik ke master data.');
+      return;
+    }
+    setPreparedScanPart(scanned);
+    setPrepareQty(String(Math.min(Number(request?.jumlah)||1,Number(scanned.stok_saat_ini)||0)));
+    setPrepareScanError('');
     setPrepareError('');
   };
 
   const handlePrepareSave = async () => {
     if (!showPrepareModal) return;
+    if (!preparedScanPart) {
+      setPrepareScanError('Scan barcode Part ID yang sesuai dengan request sebelum melanjutkan.');
+      return;
+    }
     if (!preparePhoto) {
       setPrepareError('Foto kondisi barang wajib diambil sebelum simpan dokumentasi.');
       return;
     }
+    const quantity=Number(prepareQty);
+    const requested=Number(showPrepareModal.requestData?.jumlah)||0;
+    if(!Number.isSafeInteger(quantity)||quantity<=0||quantity>requested){
+      setPrepareError(`Jumlah yang diserahkan harus antara 1 dan ${requested}.`);
+      return;
+    }
+    const available=Number(preparedScanPart.stok_saat_ini)||0;
+    if(quantity>available){
+      setPrepareError(`Stok tersedia hanya ${available} pcs.`);
+      return;
+    }
+    if(!window.confirm(`Konfirmasi scan ${preparedScanPart.nama_part} (Part ID ${preparedScanPart.id}) dan serahkan ${quantity} pcs? Stok Store akan berkurang setelah konfirmasi.`))return;
 
     setPreparingRequestId(showPrepareModal.requestId);
     setPrepareError('');
@@ -4073,39 +4266,112 @@ export default function AdminPage() {
     try {
       const payload = {
         request_id: showPrepareModal.requestId,
-        tipe_foto: 'siapkan',
+        scanned_part_id: preparedScanPart.id,
+        jumlah_disiapkan: quantity,
         catatan: prepareNote || `Dokumentasi persiapan barang oleh admin untuk request ${showPrepareModal.requestId}`,
-        uploaded_by: loginNama || 'admin',
+        uploaded_by: loginNama || 'Store',
         foto_base64: preparePhoto,
       };
 
-      const saveRes = await fetch('/api/request-foto', {
-        method: 'POST',
+      const saveRes = await fetch('/api/request-siapkan', {
+        method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload),
       });
 
       const saveData = await saveRes.json();
-      if (!saveRes.ok) throw new Error(saveData?.error || 'Gagal upload foto dokumentasi.');
+      if (!saveRes.ok||!saveData?.success) throw new Error(saveData?.error || 'Gagal mengonfirmasi barang yang disiapkan.');
 
-      await fetch('/api/requests', {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ id: showPrepareModal.requestId, status: 'Prepared' }),
-      });
-
-      setRequests(p => p.map((r: any) => r.id === showPrepareModal.requestId ? { ...r, status: 'Prepared' } : r));
+      setRequests(p => p.map((r: StoreRequestBarcode) => Number(r.id) === showPrepareModal.requestId ? { ...r, status: 'Prepared', jumlah_disiapkan: quantity } : r));
       setPendingCount(p => Math.max(0, p - 1));
+      setPartsList(p=>p.map((part:StoreBarcodePart)=>Number(part.id)===Number(preparedScanPart.id)?{...part,stok_saat_ini:saveData?.data?.stok_saat_ini??Math.max(0,(Number(part.stok_saat_ini)||0)-quantity)}:part));
       setShowPrepareModal(null);
       setPreparePhoto('');
       setPrepareNote('');
-      showMsg('ok', `✅ ${showPrepareModal.requestData?.part_nama || 'Part'} berhasil disiapkan dan didokumentasi.`);
-    } catch (err: any) {
-      setPrepareError(err?.message || 'Gagal menyimpan dokumentasi foto admin.');
+      setPreparedScanPart(null);
+      showMsg('ok', saveData.message || `✅ ${showPrepareModal.requestData?.part_nama || 'Part'} berhasil disiapkan.`);
+    } catch (err: unknown) {
+      setPrepareError(err instanceof Error ? err.message : 'Gagal menyimpan persiapan barang.');
     } finally {
       setPreparingRequestId(null);
     }
   };
+
+  const openRequestReturn=(request:StoreRequestBarcode)=>{
+    setRequestReturnTarget(request);
+    setRequestReturnScanPart(null);
+    setRequestReturnQty(String(Number(request.jumlah_belum_kembali)||''));
+    setRequestReturnError('');
+  };
+
+  const handleRequestReturnBarcode=(scannedId:string)=>{
+    const request=requestReturnTarget;
+    const scanned=partsList.find((p:StoreBarcodePart)=>String(p.id)===String(Number(scannedId)));
+    if(!scanned){
+      setRequestReturnScanPart(null);
+      setRequestReturnError(`Part ID "${scannedId}" tidak ditemukan di master data.`);
+      return;
+    }
+    const expectedId=Number(request?.spare_part_id)||0;
+    const nameMatches=partsList.filter((p:StoreBarcodePart)=>normalisasiPartNama(p.nama_part)===normalisasiPartNama(request?.part_nama));
+    const cocok=expectedId?Number(scanned.id)===expectedId:nameMatches.length===1&&Number(nameMatches[0].id)===Number(scanned.id);
+    if(!cocok){
+      setRequestReturnScanPart(null);
+      setRequestReturnError(expectedId
+        ?`Barcode tidak cocok. Request ini meminta Part ID ${expectedId}. Stok tidak berubah.`
+        :'Part pada request belum terhubung secara unik ke master data.');
+      return;
+    }
+    setRequestReturnScanPart(scanned);
+    setRequestReturnError('');
+  };
+
+  const confirmRequestReturn=async()=>{
+    const request=requestReturnTarget;
+    const part=requestReturnScanPart;
+    if(!request)return;
+    if(!part){
+      setRequestReturnError('Scan barcode Part ID yang sesuai sebelum konfirmasi barang kembali.');
+      return;
+    }
+    const quantity=Number(requestReturnQty);
+    const outstanding=Number(request.jumlah_belum_kembali)||0;
+    if(!Number.isSafeInteger(quantity)||quantity<=0||quantity>outstanding){
+      setRequestReturnError(`Jumlah yang kembali harus antara 1 dan ${outstanding}.`);
+      return;
+    }
+    if(!window.confirm(`Konfirmasi ${quantity} pcs ${request.part_nama} sudah diterima kembali di Store dan layak masuk stok?`))return;
+    setReturningRequestId(Number(request.id));
+    setRequestReturnError('');
+    try{
+      const res=await fetch('/api/request-return',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({
+        request_id:request.id,
+        scanned_part_id:part.id,
+        jumlah_kembali:quantity,
+      })});
+      const data=await res.json();
+      if(!res.ok||!data?.success)throw new Error(data?.error||'Gagal mencatat barang kembali.');
+      setRequests(p=>p.map((r:StoreRequestBarcode)=>Number(r.id)===Number(request.id)?{
+        ...r,
+        status:data.data?.status||r.status,
+        jumlah_dikembalikan:data.data?.jumlah_dikembalikan,
+        jumlah_belum_kembali:data.data?.jumlah_belum_kembali,
+      }:r));
+      setPartsList(p=>p.map((stockPart:StoreBarcodePart)=>Number(stockPart.id)===Number(part.id)?{...stockPart,stok_saat_ini:data.data?.stok_saat_ini??(Number(stockPart.stok_saat_ini)||0)+quantity}:stockPart));
+      setRequestReturnTarget(null);
+      setRequestReturnScanPart(null);
+      showMsg('ok',data.message||'Barang kembali tercatat dan stok diperbarui.');
+    }catch(err:unknown){
+      setRequestReturnError(err instanceof Error ? err.message : 'Gagal mencatat barang kembali.');
+    }finally{
+      setReturningRequestId(null);
+    }
+  };
+  const requestsAwaitingReturn=requests.filter((r:StoreRequestBarcode)=>String(r.status||'').toLowerCase()==='rejected'&&/verifikasi/i.test(String(r.alasan_tolak||''))&&Number(r.jumlah_belum_kembali)>0);
+  const prepareQuantityValid=!!showPrepareModal&&Number.isSafeInteger(Number(prepareQty))&&Number(prepareQty)>0&&Number(prepareQty)<=Number(showPrepareModal.requestData?.jumlah)&&Number(prepareQty)<=Number(preparedScanPart?.stok_saat_ini||0);
+  const canPrepare=!!preparedScanPart&&prepareQuantityValid&&!!preparePhoto&&preparingRequestId!==showPrepareModal?.requestId;
+  const returnQuantityValid=!!requestReturnTarget&&Number.isSafeInteger(Number(requestReturnQty))&&Number(requestReturnQty)>0&&Number(requestReturnQty)<=Number(requestReturnTarget.jumlah_belum_kembali);
+  const canReturnRequest=!!requestReturnScanPart&&returnQuantityValid&&returningRequestId!==Number(requestReturnTarget?.id);
 
   // Tolak permintaan: admin wajib memilih alasan (disimpan ke kolom alasan_tolak untuk laporan)
   const [rejectTarget,setRejectTarget]=useState<number|null>(null);
@@ -4154,16 +4420,64 @@ export default function AdminPage() {
     try{const res=await fetch('/api/partin',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({spare_part_id:formPartIn.spare_part_id,jumlah:formPartIn.jumlah,nomor_do:formPartIn.nomor_do,nama_supplier:formPartIn.nama_supplier,brand:formPartIn.brand,kondisi:formPartIn.kondisi,catatan:formPartIn.catatan})});const d=await res.json();if(d.success){showMsg('ok',d.message);muatPartsMaster();setFormPartIn({is_consumable:false,nama_part:'',kode_12nc:'',nomor_do:'',jumlah:'',nama_supplier:'',brand:'',nomor_bin:'',kategori:'',kondisi:'Baik',catatan:'',foto_url:'',jenis:'molding',nama_mesin:'',leader_teknisi:'',harga_satuan:'',mesin_bagi:[],pindah_rak:false,spare_part_id:''});fetch('/api/partin').then(r=>r.json()).then(d=>{if(d.success)setHistoryPartIn(toArr(d.data));});fetch('/api/parts').then(r=>r.json()).then(d=>{const arr=toArr(d.data??d);if(arr.length>0)setPartsList(arr);});}else showMsg('err',d.error);}catch{showMsg('err','Gagal menyimpan');}
     setLoadingPartIn(false);
   };
-  const handleSavePartOut=async()=>{
-    if(!formPartOut.spare_part_nama||!formPartOut.jumlah)return showMsg('err','Nama part dan jumlah wajib diisi!');
-    if(!formPartOut.spare_part_id)return showMsg('err','Pilih spare part dari daftar yang muncul saat mengetik!');
+  const bukaVerifikasiPartOut=()=>{
+    if(loginRole!=='admin')return;
+    setPartOutUnlockError('');
+    setPartOutAdminPassword('');
+    setPartOutManualStage('unlock');
+  };
+  const verifikasiPartOutAdmin=async()=>{
+    if(loginRole!=='admin')return;
+    if(!partOutAdminPassword)return setPartOutUnlockError('Masukkan password akun admin.');
+    setPartOutUnlocking(true);
+    setPartOutUnlockError('');
+    try{
+      const res=await fetch('/api/auth/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({username:loginNama,password:partOutAdminPassword})});
+      const d=await res.json();
+      if(!res.ok||d.user?.role!=='admin'||d.user?.nama!==loginNama){
+        setPartOutUnlockError(d.message||'Verifikasi admin gagal.');
+        return;
+      }
+      setPartOutManualStage('form');
+    }catch{
+      setPartOutUnlockError('Tidak dapat memverifikasi password admin. Coba lagi.');
+    }finally{
+      setPartOutUnlocking(false);
+    }
+  };
+  const tutupPartOutManual=()=>{
+    setPartOutManualStage('hidden');
+    setPartOutAdminPassword('');
+    setPartOutUnlockError('');
+    setPartOutSelected(null);
+    setFormPartOut({nomor_wo:'',jumlah:'',mesin_area:'',keterangan:'',jenis:'Kebutuhan teknisi'});
+  };
+  const handleSavePartOut=async(scannedPart:StoreBarcodePart)=>{
+    if(loginRole!=='admin'||partOutManualStage!=='form'||partOutSubmitLock.current)return;
+    if(!partOutAdminPassword)return showMsg('err','Verifikasi password admin ulang sebelum Part OUT.');
+    const qty=Number(formPartOut.jumlah);
+    if(!Number.isSafeInteger(qty)||qty<=0)return showMsg('err','Jumlah harus berupa bilangan bulat lebih dari 0.');
     if(!formPartOut.keterangan.trim())return showMsg('err','Alasan / keterangan wajib diisi supaya tercatat di kartu stok.');
-    {const sp=partsList.find(x=>String(x.id)===String(formPartOut.spare_part_id));const q=parseInt(formPartOut.jumlah)||0;
-     if(q<=0)return showMsg('err','Jumlah harus lebih dari 0.');
-     if(sp&&q>(Number(sp.stok_saat_ini)||0))return showMsg('err',`Stok ${sp.nama_part} hanya ${sp.stok_saat_ini??0}. Jumlah tidak boleh melebihi stok.`);}
-    setLoadingPartOut(true);
-    try{const res=await fetch('/api/partout',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...formPartOut,admin_nama:loginNama})});const d=await res.json();if(d.success){showMsg('ok',d.message);setPartOutText('');setFormPartOut({spare_part_nama:'',spare_part_id:'',teknisi_id:'',nomor_wo:'',jumlah:'',mesin_area:'',keterangan:'',jenis:'Koreksi salah input'});fetch('/api/partout').then(r=>r.json()).then(d=>{if(d.success)setHistoryPartOut(toArr(d.data));});fetch('/api/parts').then(r=>r.json()).then(d=>{const arr=toArr(d.data??d);if(arr.length>0)setPartsList(arr);});}else showMsg('err',d.error);}catch{showMsg('err','Gagal menyimpan');}
-    setLoadingPartOut(false);
+    const stok=Number(scannedPart.stok_saat_ini)||0;
+    if(qty>stok)return showMsg('err',`Stok ${scannedPart.nama_part} hanya ${stok}. Jumlah tidak boleh melebihi stok.`);
+    if(!window.confirm(`Konfirmasi Part OUT ${scannedPart.nama_part} (Part ID ${scannedPart.id}), ${qty} pcs. Pastikan barang ini sudah disetujui dan benar-benar keluar dari Store.`))return;
+    partOutSubmitLock.current=true;
+    setPartOutSubmitting(true);
+    try{
+      const res=await fetch('/api/partout',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...formPartOut,spare_part_id:scannedPart.id,spare_part_nama:scannedPart.nama_part,admin_nama:loginNama,admin_password:partOutAdminPassword})});
+      const d=await res.json();
+      if(d.success){
+        showMsg('ok',d.message);
+        tutupPartOutManual();
+        fetch('/api/partout').then(r=>r.json()).then(data=>{if(data.success)setHistoryPartOut(toArr(data.data));});
+        fetch('/api/parts').then(r=>r.json()).then(data=>{const arr=toArr(data.data??data);if(arr.length>0)setPartsList(arr);});
+      }else showMsg('err',d.error||'Part OUT gagal disimpan.');
+    }catch{
+      showMsg('err','Gagal menyimpan Part OUT.');
+    }finally{
+      partOutSubmitLock.current=false;
+      setPartOutSubmitting(false);
+    }
   };
   const resetReturnForm=()=>{setFormReturn({ ...RETURN_EMPTY });setReturnPartText('');setShowReturnCamera(false);};
   const pilihPartReturn=(teks:string)=>{
@@ -4195,7 +4509,7 @@ export default function AdminPage() {
   };
 
   useEffect(()=>{
-    if(activePage==='partin')muatPartsMaster();
+    if(activePage==='partin'||activePage==='partout')muatPartsMaster();
     if(activePage==='partin'||activePage==='monitoring'||activePage==='catalog')fetch('/api/partin').then(r=>r.json()).then(d=>{if(d.success)setHistoryPartIn(toArr(d.data));}).catch(()=>{});
     if(activePage==='partout')fetch('/api/partout').then(r=>r.json()).then(d=>{if(d.success)setHistoryPartOut(toArr(d.data));}).catch(()=>{});
     if(activePage==='return')fetch('/api/return').then(r=>r.json()).then(d=>{if(d.success)setHistoryReturn(toArr(d.data));}).catch(()=>{});
@@ -4374,13 +4688,10 @@ export default function AdminPage() {
   };
 
   const handleSendEmailOneTL=async(namaTL:string)=>{
-    const tlMap:Record<string,string>={'ARDIAN KURNIAWAN':'tl_nonmold','EDI SUSILO':'tl_edi','RIDWAN HUTASOIT':'tl_ridwan','TL Soother B2':'tl_soother','TL AOKI':'tl_aoki','TL Maintenance Mold':'tl_mold'};
-    const tlId=tlMap[namaTL];
-    if(!tlId){showMsg('err','TL tidak terdaftar di konfigurasi email');return;}
     setEmailSending(true);
     showMsg('ok',`📧 Mengirim email ke ${namaTL}...`);
     try{
-      const res=await fetch('/api/email',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({tlId,manual:true})});
+      const res=await fetch('/api/email',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({nama: namaTL,manual:true})});
       const data=await res.json();
       if(data.success){const r=data.results[0];showMsg(r?.status==='sent'?'ok':'err',r?.status==='sent'?`✅ Email berhasil dikirim ke ${namaTL}`:`❌ Gagal: ${r?.error}`);}
       else showMsg('err',data.error||'Gagal');
@@ -4390,28 +4701,16 @@ export default function AdminPage() {
   // ──────────────────────────────────────────────────────────────────────────
 
   // ── NON MOLDING DATA ───────────────────────────────────────────────────────
-  const [nonMoldingTeknisi, setNonMoldingTeknisi] = useState([
-    { nama:'ARDIAN KURNIAWAN', inisial:'AK', warna:'#ffffff', aksen:'#0b5ed7', emoji:'⚙️', mesin:['Batch Down','Flowthrough','External Siliting 1','External Siliting 2','External Siliting 3','External Siliting 4','External Siliting 5','Semi Auto Assembly Soother 1 (Lambert)','Semi Auto Assembly Soother 2 (Fartech)','Semi Auto Assembly Soother 3 (Fartech)','Semi Auto Assembly Soother 4 (Fartech)','Full Auto Assembly Soother (Lambert)'] },
-    { nama:'EDI SUSILO',       inisial:'ES', warna:'#ffffff', aksen:'#1e7e34', emoji:'🖨️', mesin:['CMYK 1','CMYK 2','GAIYA MANUAL 1','GAIYA MANUAL 2','GAIYA AUTO','Semi Auto Assembly Soother 1 (Lambert)'] },
-    { nama:'RIDWAN HUTASOIT',  inisial:'RH', warna:'#ffffff', aksen:'#6d28d9', emoji:'🖱️', mesin:['TAMPON 1','TAMPON 2','TAMPON 3','TAMPON 4','TAMPON 5','TAMPON 6','TAMPON 7','TAMPON 8','TAMPON 9','TAMPON 10','TAMPON 11','TAMPON 12'] },
-  ]);
-  const [moldingTLList, setMoldingTLList] = useState([
-    {nama:'TL Soother B2', inisial:'SB', warna:'#ffffff', aksen:'#0b5ed7', mesin:['Soother B2','LSR','Feeder']},
-    {nama:'TL AOKI', inisial:'AK', warna:'#ffffff', aksen:'#1e7e34', mesin:['Aoki','Haitian 1K','Haitian 2K']},
-    {nama:'TL Maintenance Mold', inisial:'MM', warna:'#ffffff', aksen:'#c62828', mesin:['Maintenance Mold','Maintenance Machine']},
-  ]);
-  const [moldingSupervisor, setMoldingSupervisor] = useState('Supervisor MCC');
-  const [nonMoldingSupervisor, setNonMoldingSupervisor] = useState('Supervisor Non Molding');
-  const [editingMoldingSup, setEditingMoldingSup] = useState(false);
-  const [editingNMSup, setEditingNMSup] = useState(false);
+  const [nonMoldingTeknisi,setNonMoldingTeknisi]=useState<any[]>([]);
+  const [moldingTLList,setMoldingTLList]=useState<any[]>([]);
   const [showTambahLeader, setShowTambahLeader] = useState(false);
   const [editLeader, setEditLeader] = useState<any|null>(null);
   const [editLeaderArea, setEditLeaderArea] = useState<'molding'|'nonmolding'>('molding');
-  const [formLeader, setFormLeader] = useState({nama:'', area:'molding', aksen:'#0b5ed7', mesinInput:'', mesinList:[] as string[]});
+  const [formLeader, setFormLeader] = useState({nama:'', area:'molding', aksen:'#0b5ed7', mesinList:[] as string[]});
   const autoInisial = (nama: string) => nama.trim().split(' ').map(w=>w[0]||'').join('').toUpperCase().slice(0,3) || '??';
   // ──────────────────────────────────────────────────────────────────────────
 
-  const [roleList,setRoleList]=useState<any[]>(ROLE_BAWAAN);
+  const [roleList,setRoleList]=useState<any[]>([]);
   const [roleErr,setRoleErr]=useState('');
   const [showRole,setShowRole]=useState(false);
   const muatRole=()=>fetch('/api/role').then(r=>r.json()).then(d=>{if(d.success&&Array.isArray(d.data)&&d.data.length){setRoleList(d.data);setRoleErr('');}else setRoleErr(d.error||'');}).catch(()=>{});
@@ -4457,15 +4756,16 @@ export default function AdminPage() {
 
   if (!isLoggedIn) return null;
 
-  const mesinMolding = ['Soother B2','LSR','Aoki','Haitian 1K','Haitian 2K','Maintenance Mold','Maintenance Machine','Feeder'];
-  const mesinNonMolding = ['Tampon Printing','CMYK + Auto + Motorcable + GAIA','Lambert + Slitting + Fartech','Hairobotic'];
+  const mesinMolding = mesinJenisList.filter((mesin:any)=>mesin.area==='Molding');
+  const mesinNonMolding = mesinJenisList.filter((mesin:any)=>mesin.area==='Non-molding');
 
   // ===== Kerangka Admin (desain baru): sidebar + header. Logika menu & login tidak diubah. =====
   const allowedMenu = menuItems.filter(item=>loginRole==='admin'||loginPerms.includes('all')||loginPerms.includes(item.id));
   const navGroups = NAV_GROUPS
-    .map(g=>({label:g.label, items:g.ids.map(id=>allowedMenu.find(m=>m.id===id)).filter(Boolean) as typeof menuItems}))
-    .concat([{label:'Lainnya', items:allowedMenu.filter(m=>!NAV_GROUPS.some(g=>g.ids.includes(m.id)))}])
+    .map(g=>({id:g.id,label:g.label,items:g.ids.map(id=>allowedMenu.find(m=>m.id===id)).filter(Boolean) as typeof menuItems}))
+    .concat([{id:'other',label:'Lainnya',items:allowedMenu.filter(m=>m.id!=='dashboard'&&!NAV_GROUPS.some(g=>g.ids.includes(m.id)))}])
     .filter(g=>g.items.length>0);
+  const dashboardItem=allowedMenu.find(item=>item.id==='dashboard');
   const todayLabel = new Date().toLocaleDateString('id-ID',{weekday:'long',day:'numeric',month:'long',year:'numeric'});
   const initials = (loginNama||'A').split(' ').filter(Boolean).map((w:string)=>w[0]).join('').slice(0,2).toUpperCase();
 
@@ -4478,19 +4778,30 @@ export default function AdminPage() {
           <div style={{fontSize:'14px',color:'#9fb0c8'}}>Store MCC</div>
         </div>
 
-        <nav style={{display:'flex',flexDirection:'column',gap:'20px'}}>
+        <nav style={{display:'flex',flexDirection:'column',gap:'8px'}}>
+          {dashboardItem&&(
+            <button type="button" onClick={()=>navigateTo(dashboardItem.id)} aria-current={activePage===dashboardItem.id?'page':undefined} className={'mcc-nav-item'+(activePage===dashboardItem.id?' is-active':'')}>
+              <NavIcon id={dashboardItem.id}/>
+              <span>{NAV_LABEL[dashboardItem.id]||dashboardItem.label}</span>
+            </button>
+          )}
           {navGroups.map(g=>(
-            <div key={g.label||'utama'} style={{display:'flex',flexDirection:'column',gap:'2px'}}>
-              {g.label&&<div style={{fontSize:'13px',color:'#9fb0c8',padding:'0 12px 6px'}}>{g.label}</div>}
-              {g.items.map(item=>{
-                const active=activePage===item.id;
-                return (
-                  <button key={item.id} onClick={()=>navigateTo(item.id)} aria-current={active?'page':undefined} className={'mcc-nav-item'+(active?' is-active':'')}>
-                    <NavIcon id={item.id}/>
-                    <span>{NAV_LABEL[item.id]||item.label}</span>
-                  </button>
-                );
-              })}
+            <div key={g.id} style={{display:'flex',flexDirection:'column',gap:'2px'}}>
+              <button type="button" onClick={()=>setOpenNavGroup(current=>current===g.id?null:g.id)} aria-expanded={openNavGroup===g.id} aria-controls={`nav-group-${g.id}`} style={{width:'100%',display:'flex',alignItems:'center',justifyContent:'space-between',padding:'8px 12px',border:0,borderRadius:'6px',background:'transparent',color:'#9fb0c8',font:'inherit',fontSize:'13px',fontWeight:600,textAlign:'left',cursor:'pointer'}}>
+                <span>{g.label}</span>
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" style={{transform:openNavGroup===g.id?'rotate(180deg)':'none',transition:'transform 0.15s ease'}} aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+              </button>
+              <div id={`nav-group-${g.id}`} aria-hidden={openNavGroup!==g.id} style={{display:openNavGroup===g.id?'flex':'none',flexDirection:'column',gap:'2px'}}>
+                {g.items.map(item=>{
+                  const active=activePage===item.id;
+                  return (
+                    <button key={item.id} onClick={()=>navigateTo(item.id)} aria-current={active?'page':undefined} className={'mcc-nav-item'+(active?' is-active':'')}>
+                      <NavIcon id={item.id}/>
+                      <span>{NAV_LABEL[item.id]||item.label}</span>
+                    </button>
+                  );
+                })}
+              </div>
             </div>
           ))}
         </nav>
@@ -4633,15 +4944,28 @@ export default function AdminPage() {
           <div style={{ width: '100%', maxWidth: 680, background: '#ffffff', border: '1px solid rgba(11,94,215,0.25)', borderRadius: 16, padding: 20, boxShadow: '0 30px 80px rgba(19,41,75,0.12)' }}>
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 16 }}>
               <div>
-                <div style={{ fontSize: 12, color: '#0b5ed7', fontWeight: 800, letterSpacing: '1px', textTransform: 'uppercase' }}>Admin Documentation</div>
+                <div style={{ fontSize: 12, color: '#0b5ed7', fontWeight: 800, letterSpacing: '1px', textTransform: 'uppercase' }}>Store — Scan & Siapkan Barang</div>
                 <div style={{ fontSize: 20, color: '#13294b', fontWeight: 800, marginTop: 4 }}>{showPrepareModal.requestData?.part_nama || 'Siapkan Barang'}</div>
               </div>
-              <button onClick={() => { setShowPrepareModal(null); setPreparePhoto(''); setPrepareNote(''); setPrepareError(''); }} style={{ background: '#f8f9fb', border: '1px solid #d9dee5', borderRadius: 8, padding: '6px 12px', color: '#13294b', cursor: 'pointer' }}>Tutup</button>
+              <button onClick={() => { setShowPrepareModal(null); setPreparePhoto(''); setPrepareNote(''); setPrepareError(''); setPrepareScanError(''); setPreparedScanPart(null); }} style={{ background: '#f8f9fb', border: '1px solid #d9dee5', borderRadius: 8, padding: '6px 12px', color: '#13294b', cursor: 'pointer' }}>Tutup</button>
             </div>
 
             <div style={{ display: 'grid', gap: 16 }}>
               <div style={{ fontSize: 12, color: '#13294b' }}>
                 <strong>Request ID:</strong> {showPrepareModal.requestId}
+                {' · '}<strong>Jumlah diminta:</strong> {showPrepareModal.requestData?.jumlah} pcs
+              </div>
+
+              <PartIdScanner onScan={handlePrepareBarcode} error={prepareScanError} hint="Barcode harus berisi Part ID untuk barang yang diminta. Scan yang tidak cocok akan ditolak dan tidak mengubah stok."/>
+
+              {preparedScanPart&&<div style={{background:'rgba(30,126,52,0.08)',border:'1px solid rgba(30,126,52,0.2)',borderRadius:8,padding:'10px 12px',fontSize:12,color:'#13294b'}}>
+                ✅ Barcode cocok: <strong>{preparedScanPart.nama_part}</strong> · Part ID <strong>{preparedScanPart.id}</strong> · stok tersedia {preparedScanPart.stok_saat_ini??0} pcs.
+              </div>}
+
+              <div>
+                <label style={{display:'block',fontSize:11,fontWeight:700,color:'#13294b',marginBottom:6}}>Jumlah yang benar-benar diserahkan *</label>
+                <input type="number" min="1" max={Math.min(Number(showPrepareModal.requestData?.jumlah)||0,Number(preparedScanPart?.stok_saat_ini)||0)} value={prepareQty} onChange={e=>setPrepareQty(e.target.value)} disabled={!preparedScanPart} style={{width:'100%',background:'#f8f9fb',border:'1px solid #d9dee5',borderRadius:8,color:'#13294b',padding:12,fontSize:12,boxSizing:'border-box'}}/>
+                <div style={{fontSize:10,color:'#5b6b80',marginTop:4}}>Jumlah tidak boleh melebihi request atau stok tersedia. Stok baru berkurang setelah tombol konfirmasi ditekan.</div>
               </div>
 
               <CameraCapture
@@ -4669,21 +4993,51 @@ export default function AdminPage() {
 
               <button
                 onClick={handlePrepareSave}
-                disabled={preparingRequestId === showPrepareModal.requestId || !preparePhoto}
+                disabled={!canPrepare}
                 style={{
-                  background: preparingRequestId === showPrepareModal.requestId || !preparePhoto ? 'rgba(148,163,184,0.2)' : '#1e7e34',
+                  background: !canPrepare ? 'rgba(148,163,184,0.2)' : '#1e7e34',
                   border: 'none',
                   borderRadius: 8,
                   padding: '12px 16px',
                   color: '#fff',
                   fontSize: 12,
                   fontWeight: 800,
-                  cursor: preparingRequestId === showPrepareModal.requestId || !preparePhoto ? 'not-allowed' : 'pointer',
+                  cursor: !canPrepare ? 'not-allowed' : 'pointer',
                 }}
               >
-                {preparingRequestId === showPrepareModal.requestId ? '⏳ Menyimpan...' : '💾 Simpan & Dokumen Siap'}
+                {preparingRequestId === showPrepareModal.requestId ? '⏳ Menyimpan...' : '✅ Konfirmasi scan, serahkan & kurangi stok'}
               </button>
             </div>
+          </div>
+        </div>
+      )}
+
+      {requestReturnTarget&&(
+        <div role="dialog" aria-modal="true" aria-labelledby="request-return-title" style={{position:'fixed',inset:0,zIndex:1600,background:'rgba(19,41,75,0.45)',display:'flex',alignItems:'center',justifyContent:'center',padding:16}}>
+          <div style={{width:'100%',maxWidth:620,maxHeight:'90vh',overflowY:'auto',background:'#fff',border:'1px solid rgba(11,94,215,0.25)',borderRadius:14,padding:20,boxShadow:'0 30px 80px rgba(19,41,75,0.2)'}}>
+            <div style={{display:'flex',justifyContent:'space-between',alignItems:'flex-start',gap:12,marginBottom:14}}>
+              <div>
+                <h2 id="request-return-title" style={{margin:0,fontSize:19,color:'#13294b'}}>Terima barang kembali</h2>
+                <div style={{fontSize:12,color:'#5b6b80',marginTop:4}}>{requestReturnTarget.part_nama} · {requestReturnTarget.teknisi_nama}</div>
+              </div>
+              <button type="button" onClick={()=>{setRequestReturnTarget(null);setRequestReturnScanPart(null);setRequestReturnError('');}} disabled={returningRequestId===Number(requestReturnTarget.id)} style={{background:'#f8f9fb',border:'1px solid #d9dee5',borderRadius:7,padding:'6px 10px',color:'#13294b',cursor:'pointer'}}>Tutup</button>
+            </div>
+            <div style={{fontSize:12,color:'#13294b',background:'rgba(11,94,215,0.06)',borderRadius:8,padding:10,marginBottom:12}}>
+              Request #{requestReturnTarget.id} · sisa barang yang harus kembali: <strong>{requestReturnTarget.jumlah_belum_kembali} pcs</strong>
+            </div>
+            <PartIdScanner onScan={handleRequestReturnBarcode} error={requestReturnError} hint="Scan barcode pada barang yang benar-benar sudah diterima kembali. Barcode part yang berbeda akan ditolak."/>
+            {requestReturnScanPart&&<div style={{background:'rgba(30,126,52,0.08)',border:'1px solid rgba(30,126,52,0.2)',borderRadius:8,padding:'10px 12px',fontSize:12,color:'#13294b',marginTop:10}}>
+              ✅ Barcode cocok: <strong>{requestReturnScanPart.nama_part}</strong> · Part ID <strong>{requestReturnScanPart.id}</strong>
+            </div>}
+            <div style={{marginTop:12}}>
+              <label style={{display:'block',fontSize:11,fontWeight:700,color:'#13294b',marginBottom:6}}>Jumlah yang secara fisik diterima kembali *</label>
+              <input type="number" min="1" max={Number(requestReturnTarget.jumlah_belum_kembali)||0} value={requestReturnQty} onChange={e=>setRequestReturnQty(e.target.value)} disabled={!requestReturnScanPart} style={{width:'100%',background:'#f8f9fb',border:'1px solid #d9dee5',borderRadius:8,color:'#13294b',padding:12,fontSize:12,boxSizing:'border-box'}}/>
+            </div>
+            <div style={{fontSize:11,color:'#5b6b80',marginTop:10}}>Stok baru bertambah setelah barcode cocok dan Anda mengonfirmasi barang fisik sudah diterima serta layak masuk stok.</div>
+            {requestReturnError&&<div role="alert" style={{background:'rgba(198,40,40,0.1)',border:'1px solid rgba(198,40,40,0.25)',borderRadius:8,padding:'9px 11px',color:'#c62828',fontSize:11,marginTop:10}}>❌ {requestReturnError}</div>}
+            <button type="button" onClick={confirmRequestReturn} disabled={!canReturnRequest} style={{width:'100%',background:canReturnRequest?'#1e7e34':'rgba(148,163,184,0.25)',border:'none',borderRadius:8,padding:12,color:'#fff',fontSize:12,fontWeight:800,cursor:canReturnRequest?'pointer':'not-allowed',marginTop:14}}>
+              {returningRequestId===Number(requestReturnTarget.id)?'⏳ Menyimpan...':'✅ Konfirmasi barang kembali & tambah stok'}
+            </button>
           </div>
         </div>
       )}
@@ -4777,23 +5131,12 @@ export default function AdminPage() {
                 <div style={{flex:1}}>
                   <div style={{fontSize:'15px',fontWeight:700,color:'#4338ca'}}>Molding</div>
                   <div style={{fontSize:'13px',color:'rgba(67,56,202,0.45)',marginTop:'2px'}}>{moldingTLList.length} TL · {mesinMolding.length} mesin</div>
-                  <div style={{display:'flex',alignItems:'center',gap:'6px',marginTop:'5px'}}>
-                    <span style={{fontSize:'12px',color:'rgba(67,56,202,0.5)',fontWeight:700}}>Supervisor:</span>
-                    {editingMoldingSup
-                      ?<input autoFocus style={{background:'rgba(67,56,202,0.15)',border:'1px solid rgba(67,56,202,0.4)',borderRadius:'5px',padding:'2px 7px',color:'#4338ca',fontSize:'13px',outline:'none',fontFamily:'inherit',width:'160px'}}
-                        value={moldingSupervisor}
-                        onChange={e=>setMoldingSupervisor(e.target.value)}
-                        onBlur={()=>{setEditingMoldingSup(false);try{localStorage.setItem('mcc_moldingSupervisor',moldingSupervisor);}catch{}}}
-                        onKeyDown={e=>{if(e.key==='Enter'){setEditingMoldingSup(false);try{localStorage.setItem('mcc_moldingSupervisor',moldingSupervisor);}catch{};}}}/>
-                      :<span onClick={()=>setEditingMoldingSup(true)} style={{fontSize:'13px',fontWeight:600,color:'#4338ca',cursor:'pointer',borderBottom:'1px dashed rgba(67,56,202,0.3)',paddingBottom:'1px'}} title="Klik untuk edit">{moldingSupervisor}</span>
-                    }
-                  </div>
                 </div>
-                <button onClick={()=>{setFormLeader({nama:'',area:'molding',aksen:'#0b5ed7',mesinInput:'',mesinList:[]});setShowTambahLeader(true);}} title="Tambah Team Leader" aria-label="Tambah Team Leader" style={{width:'32px',height:'32px',borderRadius:'50%',background:'rgba(67,56,202,0.12)',border:'1px solid rgba(67,56,202,0.4)',color:'#4338ca',fontSize:'20px',fontWeight:700,lineHeight:1,cursor:'pointer',display:'inline-flex',alignItems:'center',justifyContent:'center',padding:0}}>+</button>
+                <button onClick={()=>{setFormLeader({nama:'',area:'molding',aksen:'#0b5ed7',mesinList:[]});setShowTambahLeader(true);}} title="Tambah Team Leader" aria-label="Tambah Team Leader" style={{width:'32px',height:'32px',borderRadius:'50%',background:'rgba(67,56,202,0.12)',border:'1px solid rgba(67,56,202,0.4)',color:'#4338ca',fontSize:'20px',fontWeight:700,lineHeight:1,cursor:'pointer',display:'inline-flex',alignItems:'center',justifyContent:'center',padding:0}}>+</button>
               </div>
               <div style={{display:'flex',flexDirection:'column',gap:'12px'}}>
                 {moldingTLList.map((tl,ti)=>{
-                  const allParts=tl.mesin.flatMap(m=>partsList.filter((p:any)=>(p.mesin&&p.mesin.toLowerCase().includes(m.toLowerCase().split(' ')[0].toLowerCase()))||(p.kategori&&p.kategori.toLowerCase()===m.toLowerCase().split(' ')[0].toLowerCase())));
+                  const allParts:PartMesin[]=tl.mesin.flatMap((m:string)=>partsList.filter((p:PartMesin)=>(p.mesin&&p.mesin.toLowerCase().includes(m.toLowerCase().split(' ')[0].toLowerCase()))||(p.kategori&&p.kategori.toLowerCase()===m.toLowerCase().split(' ')[0].toLowerCase())));
                   const uniqueParts=[...new Map(allParts.map(p=>[p.id,p])).values()];
                   const lowParts=uniqueParts.filter((p:any)=>p.stok_saat_ini<=p.reorder_point);
                   const isSelected=selectedMesin===`tl_${tl.inisial}`;
@@ -4814,12 +5157,12 @@ export default function AdminPage() {
                         </div>
                         {lowParts.length>0&&<span style={{background:'rgba(198,40,40,0.15)',border:'1px solid rgba(198,40,40,0.3)',borderRadius:'20px',padding:'2px 8px',fontSize:'12px',fontWeight:700,color:'#c62828'}}>{lowParts.length} stok rendah</span>}
                         <button onClick={e=>{e.stopPropagation();setEditLeader({...tl,mesinList:[...tl.mesin],_originalNama:tl.nama});setEditLeaderArea('molding');}} style={{background:'rgba(11,94,215,0.15)',border:'1px solid rgba(11,94,215,0.3)',borderRadius:'6px',padding:'3px 8px',color:'#0b5ed7',fontSize:'12px',fontWeight:600,cursor:'pointer'}} aria-label="Ubah leader" title="Ubah leader"><IconEdit/></button>
-                        <button onClick={async e=>{e.stopPropagation();e.preventDefault();if(!await tanya(`Hapus ${tl.nama}?`))return;const updated=moldingTLList.filter((_:any,i:number)=>i!==ti);setMoldingTLList(updated);try{localStorage.setItem('mcc_moldingTL',JSON.stringify(updated));}catch{}showMsg('ok',`${tl.nama} dihapus`);setSelectedMesin(null);}} style={{background:'rgba(198,40,40,0.12)',border:'1px solid rgba(198,40,40,0.25)',borderRadius:'6px',padding:'3px 8px',color:'#c62828',fontSize:'12px',fontWeight:600,cursor:'pointer'}} aria-label="Hapus leader" title="Hapus leader"><IconTrash/></button>
+                        <button onClick={async e=>{e.stopPropagation();e.preventDefault();if(!await tanya(`Hapus penanggung jawab ${tl.nama}?`))return;if(await simpanLeaderMesin('Molding',tl.nama,'',[]))setSelectedMesin(null);}} style={{background:'rgba(198,40,40,0.12)',border:'1px solid rgba(198,40,40,0.25)',borderRadius:'6px',padding:'3px 8px',color:'#c62828',fontSize:'12px',fontWeight:600,cursor:'pointer'}} aria-label="Hapus leader" title="Hapus leader"><IconTrash/></button>
                         <span style={{fontSize:'13px',color:'#8a97a8',display:'inline-flex',transition:'transform 0.2s',transform:isSelected?'rotate(90deg)':'rotate(0deg)'}}><IconChevron/></span>
                       </div>
                       <div style={{padding:'10px 16px',display:'flex',flexWrap:'wrap',gap:'6px'}}>
-                        {tl.mesin.map(m=>{
-                          const mParts=partsList.filter((p:any)=>(p.mesin&&p.mesin.toLowerCase().includes(m.toLowerCase().split(' ')[0].toLowerCase()))||(p.kategori&&p.kategori.toLowerCase()===m.toLowerCase().split(' ')[0].toLowerCase()));
+                        {tl.mesin.map((m:string)=>{
+                          const mParts=partsList.filter((p:PartMesin)=>(p.mesin&&p.mesin.toLowerCase().includes(m.toLowerCase().split(' ')[0].toLowerCase()))||(p.kategori&&p.kategori.toLowerCase()===m.toLowerCase().split(' ')[0].toLowerCase()));
                           const mLow=mParts.filter((p:any)=>p.stok_saat_ini<=p.reorder_point).length;
                           return(
                             <div key={m} style={{background:`${tl.aksen}12`,border:`1px solid ${tl.aksen}30`,borderRadius:'8px',padding:'5px 10px',display:'flex',alignItems:'center',gap:'6px'}}>
@@ -4857,19 +5200,8 @@ export default function AdminPage() {
                 <div style={{flex:1}}>
                   <div style={{fontSize:'15px',fontWeight:700,color:'#0f766e'}}>Non-molding</div>
                   <div style={{fontSize:'13px',color:'rgba(15,118,110,0.45)',marginTop:'2px'}}>{nonMoldingTeknisi.length} teknisi · {mesinNonMolding.length} mesin</div>
-                  <div style={{display:'flex',alignItems:'center',gap:'6px',marginTop:'5px'}}>
-                    <span style={{fontSize:'12px',color:'rgba(15,118,110,0.5)',fontWeight:700}}>Supervisor:</span>
-                    {editingNMSup
-                      ?<input autoFocus style={{background:'rgba(15,118,110,0.15)',border:'1px solid rgba(15,118,110,0.4)',borderRadius:'5px',padding:'2px 7px',color:'#0f766e',fontSize:'13px',outline:'none',fontFamily:'inherit',width:'160px'}}
-                        value={nonMoldingSupervisor}
-                        onChange={e=>setNonMoldingSupervisor(e.target.value)}
-                        onBlur={()=>{setEditingNMSup(false);try{localStorage.setItem('mcc_nmSupervisor',nonMoldingSupervisor);}catch{}}}
-                        onKeyDown={e=>{if(e.key==='Enter'){setEditingNMSup(false);try{localStorage.setItem('mcc_nmSupervisor',nonMoldingSupervisor);}catch{};}}}/>
-                      :<span onClick={()=>setEditingNMSup(true)} style={{fontSize:'13px',fontWeight:600,color:'#0f766e',cursor:'pointer',borderBottom:'1px dashed rgba(15,118,110,0.3)',paddingBottom:'1px'}} title="Klik untuk edit">{nonMoldingSupervisor}</span>
-                    }
-                  </div>
                 </div>
-                <button onClick={()=>{setFormLeader({nama:'',area:'nonmolding',aksen:'#0f766e',mesinInput:'',mesinList:[]});setShowTambahLeader(true);}} title="Tambah teknisi" aria-label="Tambah teknisi" style={{width:'32px',height:'32px',borderRadius:'50%',background:'rgba(15,118,110,0.12)',border:'1px solid rgba(15,118,110,0.4)',color:'#0f766e',fontSize:'20px',fontWeight:700,lineHeight:1,cursor:'pointer',display:'inline-flex',alignItems:'center',justifyContent:'center',padding:0}}>+</button>
+                <button onClick={()=>{setFormLeader({nama:'',area:'nonmolding',aksen:'#0f766e',mesinList:[]});setShowTambahLeader(true);}} title="Tambah teknisi" aria-label="Tambah teknisi" style={{width:'32px',height:'32px',borderRadius:'50%',background:'rgba(15,118,110,0.12)',border:'1px solid rgba(15,118,110,0.4)',color:'#0f766e',fontSize:'20px',fontWeight:700,lineHeight:1,cursor:'pointer',display:'inline-flex',alignItems:'center',justifyContent:'center',padding:0}}>+</button>
               </div>
               <div style={{display:'flex',flexDirection:'column',gap:'12px'}}>
                 {nonMoldingTeknisi.map((tek,ti)=>{
@@ -4897,7 +5229,7 @@ export default function AdminPage() {
                           {lowParts.length>0&&<span style={{background:'rgba(198,40,40,0.15)',border:'1px solid rgba(198,40,40,0.3)',borderRadius:'20px',padding:'2px 8px',fontSize:'12px',fontWeight:700,color:'#c62828'}}>{lowParts.length} stok rendah</span>}
                           <button onClick={e=>{e.stopPropagation();handleSendEmailOneTL(tek.nama);}} style={{background:`${tek.aksen}22`,border:`1px solid ${tek.aksen}44`,borderRadius:'6px',padding:'3px 8px',color:tek.aksen,fontSize:'12px',fontWeight:600,cursor:'pointer'}} aria-label="Kirim email ke leader" title="Kirim email ke leader"><IconMail/></button>
                           <button onClick={e=>{e.stopPropagation();setEditLeader({...tek,mesinList:[...tek.mesin],_originalNama:tek.nama});setEditLeaderArea('nonmolding');}} style={{background:'rgba(11,94,215,0.15)',border:'1px solid rgba(11,94,215,0.3)',borderRadius:'6px',padding:'3px 8px',color:'#0b5ed7',fontSize:'12px',fontWeight:600,cursor:'pointer'}} aria-label="Ubah leader" title="Ubah leader"><IconEdit/></button>
-                          <button onClick={async e=>{e.stopPropagation();e.preventDefault();if(!await tanya(`Hapus ${tek.nama}?`))return;const updated=(nonMoldingTeknisi as any[]).filter((_:any,i:number)=>i!==ti);setNonMoldingTeknisi(updated as any);try{localStorage.setItem('mcc_nonMoldingTeknisi',JSON.stringify(updated));}catch{}showMsg('ok',`${tek.nama} dihapus`);setSelectedTeknisi(null);}} style={{background:'rgba(198,40,40,0.12)',border:'1px solid rgba(198,40,40,0.25)',borderRadius:'6px',padding:'3px 8px',color:'#c62828',fontSize:'12px',fontWeight:600,cursor:'pointer'}} aria-label="Hapus leader" title="Hapus leader"><IconTrash/></button>
+                          <button onClick={async e=>{e.stopPropagation();e.preventDefault();if(!await tanya(`Hapus penanggung jawab ${tek.nama}?`))return;if(await simpanLeaderMesin('Non-molding',tek.nama,'',[]))setSelectedTeknisi(null);}} style={{background:'rgba(198,40,40,0.12)',border:'1px solid rgba(198,40,40,0.25)',borderRadius:'6px',padding:'3px 8px',color:'#c62828',fontSize:'12px',fontWeight:600,cursor:'pointer'}} aria-label="Hapus leader" title="Hapus leader"><IconTrash/></button>
                           <span style={{fontSize:'13px',color:'#8a97a8',display:'inline-flex',transition:'transform 0.2s',transform:isSelected?'rotate(90deg)':'rotate(0deg)'}}><IconChevron/></span>
                         </div>
                       </div>
@@ -4982,7 +5314,7 @@ export default function AdminPage() {
                         <div style={{fontSize:'40px'}}>{opt.emoji}</div>
                         <div style={{flex:1}}>
                           <div style={{fontSize:'20px',fontWeight:800,color:opt.color,textTransform:'uppercase',letterSpacing:'1px',marginBottom:'4px'}}>{opt.label}</div>
-                          <div style={{fontSize:'12px',color:'#5b6b80'}}>{partsList.filter(p=>{const nmMesinList=['CMYK','GAIYA','TAMPON','HAIRROBOTIC','MOTOR CABLE','AGV SEER','Batch Down','Flowthrough','External Siliting','Semi Auto','Full Auto','MLP Robot','Seer Carry AGV','Conveyor','Cable Car','Panel Conveyor'];const isNM=p.mesin&&nmMesinList.some(m=>p.mesin.toLowerCase().includes(m.toLowerCase()));return opt.jenis==='molding'?!isNM:!!isNM;}).length} part · {partsList.filter(p=>{const nmMesinList=['CMYK','GAIYA','TAMPON','HAIRROBOTIC','MOTOR CABLE','AGV SEER','Batch Down','Flowthrough','External Siliting','Semi Auto','Full Auto','MLP Robot','Seer Carry AGV','Conveyor','Cable Car','Panel Conveyor'];const isNM=p.mesin&&nmMesinList.some(m=>p.mesin.toLowerCase().includes(m.toLowerCase()));return opt.jenis==='molding'?!isNM:!!isNM;}).filter(p=>p.stok_saat_ini<=p.reorder_point).length} low stock</div>
+                          <div style={{fontSize:'12px',color:'#5b6b80'}}>{partsList.filter(p=>isNonMoldingPart(p)===(opt.jenis==='nonmolding')).length} part · {partsList.filter(p=>isNonMoldingPart(p)===(opt.jenis==='nonmolding')&&p.stok_saat_ini<=p.reorder_point).length} low stock</div>
                         </div>
                         <span style={{fontSize:'24px',color:opt.color,opacity:0.4}}>›</span>
                       </div>
@@ -5109,102 +5441,30 @@ export default function AdminPage() {
 
               {/* Parts drill-down render */}
               {partsJenis!=='semua'&&(()=>{
-                // Mesin per teknisi dari data Excel
-                const nmByTeknisi = [
-                  {teknisi:'ARDIAN KURNIAWAN', aksen:'#0b5ed7', emoji:'⚙️', mesin:[
-                    {nama:'Batch Down',emoji:'🔧',color:'#0b5ed7',units:[]},
-                    {nama:'Flowthrough',emoji:'🔧',color:'#0b5ed7',units:[]},
-                    {nama:'External Siliting',emoji:'✂️',color:'#0f766e',
-                     subMesin:[
-                       {nama:'External Siliting 1',emoji:'✂️',color:'#0f766e',units:[]},
-                       {nama:'External Siliting 2',emoji:'✂️',color:'#0f766e',units:[]},
-                       {nama:'External Siliting 3',emoji:'✂️',color:'#0f766e',units:[]},
-                       {nama:'External Siliting 4',emoji:'✂️',color:'#0f766e',units:[]},
-                       {nama:'External Siliting 5',emoji:'✂️',color:'#0f766e',units:[]},
-                     ]
-                    },
-                    {nama:'Semi Auto Assembly Soother',emoji:'🧸',color:'#c2410c',
-                     subMesin:[
-                       {nama:'Semi Auto Assembly Soother 1 (Lambert)',emoji:'🧸',color:'#c2410c',units:[]},
-                       {nama:'Semi Auto Assembly Soother 2 (Fartech)',emoji:'🧸',color:'#c2410c',units:[]},
-                       {nama:'Semi Auto Assembly Soother 3 (Fartech)',emoji:'🧸',color:'#c2410c',units:[]},
-                       {nama:'Semi Auto Assembly Soother 4 (Fartech)',emoji:'🧸',color:'#c2410c',units:[]},
-                       {nama:'Full Auto Assembly Soother 5 (Lambert)',emoji:'🧸',color:'#c2410c',units:[]},
-                     ]
-                    },
-                  ]},
-                  {teknisi:'EDI SUSILO', aksen:'#1e7e34', emoji:'🖨️', mesin:[
-                    {nama:'CMYK',emoji:'🖨️',color:'#c2410c',
-                     subMesin:[
-                       {nama:'CMYK 1',emoji:'🖨️',color:'#c2410c',units:[]},
-                       {nama:'CMYK 2',emoji:'🖨️',color:'#c2410c',units:[]},
-                     ]
-                    },
-                    {nama:'GAIYA',emoji:'🤖',color:'#0e7490',
-                     subMesin:[
-                       {nama:'GAIYA MANUAL 1',emoji:'🤖',color:'#0e7490',units:[]},
-                       {nama:'GAIYA MANUAL 2',emoji:'🤖',color:'#0e7490',units:[]},
-                       {nama:'GAIYA AUTO',emoji:'🤖',color:'#0e7490',units:[]},
-                     ]
-                    },
-                    {nama:'Semi Auto Assembly Soother 1 (Lambert)',emoji:'🧸',color:'#c2410c',units:[]},
-                    {nama:'Semi Auto Assembly Soother 2 (Fartech)',emoji:'🧸',color:'#c2410c',units:[]},
-                  ]},
-                  {teknisi:'RIDWAN HUTASOIT', aksen:'#6d28d9', emoji:'🖱️', mesin:[
-                    {nama:'TAMPON',emoji:'🖱️',color:'#6d28d9',
-                     subMesin:[
-                       {nama:'TAMPON 1',emoji:'🖱️',color:'#6d28d9',units:[]},
-                       {nama:'TAMPON 2',emoji:'🖱️',color:'#6d28d9',units:[]},
-                       {nama:'TAMPON 3',emoji:'🖱️',color:'#6d28d9',units:[]},
-                       {nama:'TAMPON 4',emoji:'🖱️',color:'#6d28d9',units:[]},
-                       {nama:'TAMPON 5',emoji:'🖱️',color:'#6d28d9',units:[]},
-                       {nama:'TAMPON 6',emoji:'🖱️',color:'#6d28d9',units:[]},
-                       {nama:'TAMPON 7',emoji:'🖱️',color:'#6d28d9',units:[]},
-                       {nama:'TAMPON 8',emoji:'🖱️',color:'#6d28d9',units:[]},
-                       {nama:'TAMPON 9',emoji:'🖱️',color:'#6d28d9',units:[]},
-                       {nama:'TAMPON 10',emoji:'🖱️',color:'#6d28d9',units:[]},
-                       {nama:'TAMPON 11',emoji:'🖱️',color:'#6d28d9',units:[]},
-                       {nama:'TAMPON 12',emoji:'🖱️',color:'#6d28d9',units:[]},
-                     ]
-                    },
-                    {nama:'PRINTER BARCODE',emoji:'📦',color:'#4d7c0f',units:[]},
-                    {nama:'RECYCLE SOFLEN',emoji:'♻️',color:'#1e7e34',units:[]},
-                  ]},
-                  {teknisi:'WAHIDUL ARNAS', aksen:'#6d28d9', emoji:'🦾', sistem:'HAIRROBOTIC',
-                   // Show as 1 HAIRROBOTIC system card
-                   mesin:[{nama:'HAIRROBOTIC',emoji:'🦾',color:'#6d28d9',
-                    subMesin:[
-                      {nama:'MLP Robot',emoji:'🦾',color:'#6d28d9',units:['MLP Robot 1','MLP Robot 2','MLP Robot 3','MLP Robot 4','MLP Robot 5','MLP Robot 6','MLP Robot 7','MLP Robot 8']},
-                      {nama:'Seer Carry AGV',emoji:'🚗',color:'#5b6b80',units:['Seer Carry AGV 1','Seer Carry AGV 2','Seer Carry AGV 3','Seer Carry AGV 4','Seer Carry AGV 5','Seer Carry AGV 6','Seer Carry AGV 7','Seer Carry AGV 8','Seer Carry AGV 9']},
-                      {nama:'Conveyor',emoji:'📦',color:'#0b5ed7',units:['Conveyor 1','Conveyor 2','Conveyor 3']},
-                      {nama:'Cable Car',emoji:'🚡',color:'#8a5a00',units:[]},
-                      {nama:'Panel Conveyor Hairou',emoji:'🖥️',color:'#6d28d9',units:[]},
-                    ]
-                   }]},
-                ];
-                const mesinStruktur: Record<string,{jenis:'molding'|'nonmolding',emoji:string,color:string,subMesin:string[],kategori:string[]}> = {
-                  'Soother B2':{jenis:'molding',emoji:'🧸',color:'#0b5ed7',subMesin:[],kategori:['Molding','Machine']},
-                  'LSR':{jenis:'molding',emoji:'💧',color:'#1e7e34',subMesin:[],kategori:['Mold LSR','Machine']},
-                  'Aoki':{jenis:'molding',emoji:'💨',color:'#8a5a00',subMesin:[],kategori:['AOKI','Machine']},
-                  'Haitian 1K':{jenis:'molding',emoji:'🏭',color:'#6d28d9',subMesin:[],kategori:['Molding','Machine']},
-                  'Haitian 2K':{jenis:'molding',emoji:'🏭',color:'#6d28d9',subMesin:[],kategori:['Molding','Machine']},
-                  'Maintenance Mold':{jenis:'molding',emoji:'🔩',color:'#1e7e34',subMesin:[],kategori:['Mold','Machine']},
-                  'Maintenance Machine':{jenis:'molding',emoji:'⚙️',color:'#8a5a00',subMesin:[],kategori:['Machine']},
-                  'Feeder':{jenis:'molding',emoji:'📦',color:'#0b5ed7',subMesin:[],kategori:['Machine']},
-                };
+                const nmByTeknisi=Array.from(mesinNonMoldingData.reduce((groups:Map<string,any>,mesin:any)=>{
+                  const teknisi=mesin.tl||'Belum ditentukan';
+                  const group=groups.get(teknisi)||{teknisi,aksen:mesin.color,emoji:mesin.emoji,mesin:[]};
+                  const subMesin=mesinUnitList.filter((unit:any)=>Number(unit.jenis_id)===Number(mesin.id)).map((unit:any)=>({
+                    nama:`${mesin.nama} ${unit.nomor_unit}`,emoji:mesin.emoji,color:mesin.color,units:[],
+                  }));
+                  group.mesin.push({...mesin,subMesin});
+                  groups.set(teknisi,group);
+                  return groups;
+                },new Map()).values());
+                const mesinStruktur:Record<string,{id:number;jenis:'molding'|'nonmolding';emoji:string;color:string;subMesin:string[];kategori:string[]}>=Object.fromEntries(
+                  mesinJenisList.map((mesin:any)=>[mesin.nama,{
+                    id:mesin.id,
+                    jenis:mesin.area==='Molding'?'molding':'nonmolding',
+                    emoji:mesin.emoji||'⚙️',
+                    color:mesin.warna||'#0b5ed7',
+                    subMesin:mesinUnitList.filter((unit:any)=>Number(unit.jenis_id)===Number(mesin.id)).map((unit:any)=>`${mesin.nama} ${unit.nomor_unit}`),
+                    kategori:[],
+                  }])
+                );
                 const getPartsForMesin=(mk:string)=>{
                   const info=mesinStruktur[mk];
-                  if(!info){
-                    // Non-molding individual machine - match by name or group prefix
-                    const cleanName=mk.toLowerCase().replace(/\s*\(.*\)$/,'').trim();
-                    const baseName=cleanName.replace(/\s*\d+$/, '').trim(); // e.g. 'mlp robot 1' -> 'mlp robot'
-                    return partsList.filter((p:any)=>{
-                      if(!p.mesin) return false;
-                      const pm=p.mesin.toLowerCase();
-                      return pm.includes(cleanName) || pm===baseName || pm.includes(baseName);
-                    });
-                  }
-                  return partsList.filter((p:any)=>info.kategori.some(k=>p.kategori===k)||(info.subMesin.length>0?info.subMesin.some(sm=>p.mesin&&p.mesin.toLowerCase().includes(sm.toLowerCase().split(' ')[0].toLowerCase())):(p.mesin&&p.mesin.toLowerCase().includes(mk.toLowerCase().split(' ')[0].toLowerCase()))));
+                  if(!info)return [];
+                  return partsList.filter((p:any)=>Number(p.mesin_jenis_id)===info.id||info.subMesin.some(sm=>String(p.mesin||'').toLowerCase().includes(sm.toLowerCase()))||String(p.mesin||'').toLowerCase().includes(mk.toLowerCase()));
                 };
                 if(!partsDrillMesin) return(
                   partsJenis==='nonmolding'
@@ -5232,7 +5492,6 @@ export default function AdminPage() {
                               });
                             });
                             const low=mParts.filter((p:any)=>p.stok_saat_ini<=p.reorder_point).length;
-                            if(hiddenMesin.includes(m.nama)) return null;
                             return(
                               <div key={m.nama} style={{...G.card,border:`1px solid ${m.color}33`,transition:'all 0.2s',textAlign:'center',animation:'cardPop 0.4s ease both',animationDelay:`${mi*30}ms`,position:'relative',overflow:'hidden'}}
                                 onMouseEnter={e=>{e.currentTarget.style.transform='none';e.currentTarget.style.boxShadow=`0 8px 24px ${m.color}25`;e.currentTarget.style.borderColor=m.color;}}
@@ -5266,14 +5525,14 @@ export default function AdminPage() {
                   </div>
                   // MOLDING: render from mesinMoldingData state (supports add/delete)
                   :<div style={{display:'grid',gridTemplateColumns:'repeat(4,1fr)',gap:'12px'}}>
-                    {mesinMoldingData.filter(m=>!hiddenMesin.includes(m.nama)).map((m,mi)=>{
+                    {mesinMoldingData.map((m,mi)=>{
                       const info=mesinStruktur[m.nama];
                       const mColor=m.color||info?.color||'#0b5ed7';
                       const mEmoji=m.emoji||info?.emoji||'⚙️';
                       const mParts=partsList.filter((p:any)=>{
                         const pm=(p.mesin||'').toLowerCase();
                         const mn=m.nama.toLowerCase();
-                        return pm.includes(mn)||pm===mn||(info?.kategori?.some((k:string)=>p.kategori===k&&k!=='Machine'));
+                        return Number(p.mesin_jenis_id)===Number(m.id)||pm.includes(mn)||pm===mn;
                       });
                       const low=mParts.filter((p:any)=>p.stok_saat_ini<=p.reorder_point).length;
                       return(
@@ -5281,7 +5540,7 @@ export default function AdminPage() {
                           onMouseEnter={e=>{e.currentTarget.style.boxShadow=`0 12px 40px ${mColor}25`;e.currentTarget.style.borderColor=mColor;}}
                           onMouseLeave={e=>{e.currentTarget.style.boxShadow='none';e.currentTarget.style.borderColor=`${mColor}33`;}}>
                           <div style={{position:'absolute',top:'6px',right:'6px',display:'flex',gap:'4px',zIndex:2}}>
-                            <button onClick={e=>{e.stopPropagation();setEditMesin({...m,_idx:mesinMoldingData.indexOf(m),_jenis:'molding'});setShowTambahMesin(true);}} style={{background:'rgba(11,94,215,0.3)',border:'1px solid rgba(11,94,215,0.4)',borderRadius:'5px',padding:'2px 6px',color:'#0b5ed7',fontSize:'9px',cursor:'pointer',fontWeight:700}}>✏️</button>
+                            <button onClick={e=>{e.stopPropagation();setEditMesin({...m});setShowTambahMesin(true);}} style={{background:'rgba(11,94,215,0.3)',border:'1px solid rgba(11,94,215,0.4)',borderRadius:'5px',padding:'2px 6px',color:'#0b5ed7',fontSize:'9px',cursor:'pointer',fontWeight:700}}>✏️</button>
                             <button onClick={e=>{e.stopPropagation();deleteMesin(m.nama);}} style={{background:'rgba(198,40,40,0.2)',border:'1px solid rgba(198,40,40,0.3)',borderRadius:'5px',padding:'2px 6px',color:'#c62828',fontSize:'9px',cursor:'pointer',fontWeight:700}}>🗑️</button>
                           </div>
                           <div onClick={()=>{setSubMesinDrill(null);setPartsDrillMesin(m.nama);}} style={{padding:'16px',cursor:'pointer',textAlign:'center'}}>
@@ -5373,7 +5632,6 @@ export default function AdminPage() {
                             });
                           });
                           const low=smParts.filter((p:any)=>p.stok_saat_ini<=p.reorder_point).length;
-                          if(hiddenMesin.includes(sm.nama)) return null;
                           return(
                             <div key={sm.nama} style={{...G.card,border:`1px solid ${sm.color}33`,transition:'all 0.2s',textAlign:'center',position:'relative',overflow:'hidden'}}
                               onMouseEnter={e=>{e.currentTarget.style.transform='none';e.currentTarget.style.borderColor=sm.color;}}
@@ -5412,7 +5670,7 @@ export default function AdminPage() {
                         <span style={{fontSize:'24px'}}>{selInfo?.emoji}</span>
                         <div><div style={{fontSize:'15px',fontWeight:700,color:'#13294b'}}>{partsDrillMesin}</div><div style={{fontSize:'10px',color:'#5b6b80'}}>{mySubMesin.length} sub mesin</div></div>
                       </div>
-                      <button onClick={()=>{setSubMesinParent(partsDrillMesin);setFormSubMesin({nama:'',emoji:'⚙️',color:'#0b5ed7'});setShowTambahSubMesin(true);}} style={{background:'#0b5ed7',border:'none',borderRadius:'8px',padding:'7px 16px',color:'#fff',fontSize:'11px',fontWeight:700,cursor:'pointer'}}>+ Sub Mesin</button>
+                      <button onClick={()=>{setSubMesinParent(partsDrillMesin);setFormSubMesin({nama:''});setShowTambahSubMesin(true);}} style={{background:'#0b5ed7',border:'none',borderRadius:'8px',padding:'7px 16px',color:'#fff',fontSize:'11px',fontWeight:700,cursor:'pointer'}}>+ Sub Mesin</button>
                     </div>
                     <div style={{display:'grid',gridTemplateColumns:'repeat(4,1fr)',gap:'12px'}}>
                       {mySubMesin.map((sm,si)=>{
@@ -5424,7 +5682,19 @@ export default function AdminPage() {
                             onMouseEnter={e=>{e.currentTarget.style.transform='none';e.currentTarget.style.borderColor=sm.color;}}
                             onMouseLeave={e=>{e.currentTarget.style.transform='translateY(0)';e.currentTarget.style.borderColor=`${sm.color}33`;}}>
                             <div style={{position:'absolute',top:'6px',right:'6px',display:'flex',gap:'3px'}}>
-                              <button onClick={async e=>{e.stopPropagation();if(!await tanya(`Hapus ${sm.nama}?`))return;const updated={...subMesinMap,[partsDrillMesin]:mySubMesin.filter((_,i)=>i!==si)};saveSubMesinMap(updated);}} style={{background:'rgba(198,40,40,0.2)',border:'none',borderRadius:'4px',padding:'2px 5px',color:'#c62828',fontSize:'9px',cursor:'pointer'}}>🗑️</button>
+                              <button onClick={async e=>{
+                                e.stopPropagation();
+                                if(!await tanya(`Sembunyikan unit ${sm.nama}?`))return;
+                                try{
+                                  const res=await fetch('/api/mesin',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({aksi:'unit_nonaktif',id:sm.id})});
+                                  const data=await res.json().catch(()=>({}));
+                                  if(!res.ok||!data.success){showMsg('err',data.error||'Gagal menyembunyikan unit mesin');return;}
+                                  await muatMasterMesin();
+                                  showMsg('ok',`Unit ${sm.nama} disembunyikan`);
+                                }catch{
+                                  showMsg('err','Gagal menghubungi server saat menyembunyikan unit mesin');
+                                }
+                              }} style={{background:'rgba(198,40,40,0.2)',border:'none',borderRadius:'4px',padding:'2px 5px',color:'#c62828',fontSize:'9px',cursor:'pointer'}}>🗑️</button>
                             </div>
                             <div style={{fontSize:'32px',marginBottom:'8px'}}>{sm.emoji}</div>
                             <div style={{fontSize:'11px',fontWeight:700,color:'#13294b',marginBottom:'4px'}}>{sm.nama}</div>
@@ -5456,7 +5726,7 @@ export default function AdminPage() {
                         <div><div style={{fontSize:'15px',fontWeight:700,color:'#13294b'}}>{subMesinDrill||partsDrillMesin}</div><div style={{fontSize:'10px',color:'#5b6b80'}}>{mesinParts.length} spare part</div></div>
                       </div>
                       {!subMesinDrill
-                        ?<button onClick={()=>{setSubMesinParent(partsDrillMesin);setFormSubMesin({nama:'',emoji:'⚙️',color:'#0b5ed7'});setShowTambahSubMesin(true);}} style={{background:'#0b5ed7',border:'none',borderRadius:'8px',padding:'7px 16px',color:'#fff',fontSize:'11px',fontWeight:700,cursor:'pointer'}}>+ Sub Mesin</button>
+                        ?<button onClick={()=>{setSubMesinParent(partsDrillMesin);setFormSubMesin({nama:''});setShowTambahSubMesin(true);}} style={{background:'#0b5ed7',border:'none',borderRadius:'8px',padding:'7px 16px',color:'#fff',fontSize:'11px',fontWeight:700,cursor:'pointer'}}>+ Sub Mesin</button>
                         :<button onClick={()=>{setShowPartForm(true);setEditPart(null);}} style={{background:'#1e7e34',border:'none',borderRadius:'8px',padding:'7px 16px',color:'#fff',fontSize:'11px',fontWeight:700,cursor:'pointer'}}>+ Tambah Part</button>
                       }
                     </div>
@@ -5486,33 +5756,25 @@ export default function AdminPage() {
                 </div>
                 <div style={{display:'flex',flexDirection:'column',gap:'14px',marginBottom:'20px'}}>
                   <div><label style={G.lbl}>Nama Sub Mesin *</label>
-                    <input style={G.inp} value={formSubMesin.nama} onChange={e=>setFormSubMesin(f=>({...f,nama:e.target.value}))} placeholder="Cylinder, Electrical, Pneumatic..."/>
-                  </div>
-                  <div style={{display:'grid',gridTemplateColumns:'80px 1fr',gap:'10px'}}>
-                    <div><label style={G.lbl}>Emoji</label>
-                      <input style={{...G.inp,textAlign:'center',fontSize:'20px'}} value={formSubMesin.emoji} onChange={e=>setFormSubMesin(f=>({...f,emoji:e.target.value}))}/>
-                    </div>
-                    <div><label style={G.lbl}>Warna</label>
-                      <div style={{display:'flex',gap:'6px',flexWrap:'wrap',marginTop:'6px'}}>
-                        {['#0b5ed7','#1e7e34','#c62828','#8a5a00','#6d28d9','#c2410c','#6d28d9','#0f766e','#0b5ed7','#6d28d9'].map(c=>(
-                          <div key={c} onClick={()=>setFormSubMesin(f=>({...f,color:c}))} style={{width:'22px',height:'22px',borderRadius:'50%',background:c,cursor:'pointer',border:formSubMesin.color===c?'3px solid #fff':'3px solid transparent'}}/>
-                        ))}
-                      </div>
-                    </div>
-                  </div>
-                  <div style={{padding:'12px',background:`${formSubMesin.color}15`,borderRadius:'10px',border:`1px solid ${formSubMesin.color}30`,textAlign:'center'}}>
-                    <span style={{fontSize:'28px'}}>{formSubMesin.emoji}</span>
-                    <div style={{fontSize:'12px',fontWeight:700,color:formSubMesin.color,marginTop:'4px'}}>{formSubMesin.nama||'Preview Sub Mesin'}</div>
+                    <input style={G.inp} maxLength={20} value={formSubMesin.nama} onChange={e=>setFormSubMesin(f=>({...f,nama:e.target.value}))} placeholder="Masukkan nama / nomor unit"/>
                   </div>
                 </div>
                 <div style={{display:'flex',gap:'8px',justifyContent:'flex-end'}}>
                   <button onClick={()=>setShowTambahSubMesin(false)} style={{background:'#f8f9fb',border:'1px solid #e6eaf0',borderRadius:'7px',padding:'9px 20px',color:'#5b6b80',fontSize:'12px',fontWeight:700,cursor:'pointer'}}>Batal</button>
-                  <button onClick={()=>{
+                  <button onClick={async()=>{
                     if(!formSubMesin.nama.trim())return showMsg('err','Nama wajib!');
-                    const updated={...subMesinMap,[subMesinParent]:[...(subMesinMap[subMesinParent]||[]),{nama:formSubMesin.nama,emoji:formSubMesin.emoji,color:formSubMesin.color}]};
-                    saveSubMesinMap(updated);
-                    setShowTambahSubMesin(false);
-                    showMsg('ok',`✅ Sub Mesin "${formSubMesin.nama}" ditambahkan ke ${subMesinParent}!`);
+                    const parent=mesinJenisList.find(mesin=>mesin.nama===subMesinParent);
+                    if(!parent)return showMsg('err','Jenis mesin tidak ditemukan di database');
+                    try{
+                      const res=await fetch('/api/mesin',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({aksi:'unit_simpan',jenis_id:parent.id,nomor_unit:formSubMesin.nama.trim()})});
+                      const data=await res.json().catch(()=>({}));
+                      if(!res.ok||!data.success)return showMsg('err',data.error||'Gagal menyimpan unit mesin');
+                      await muatMasterMesin();
+                      setShowTambahSubMesin(false);
+                      showMsg('ok',`✅ Unit "${formSubMesin.nama}" ditambahkan ke ${subMesinParent}`);
+                    }catch{
+                      showMsg('err','Gagal menghubungi server saat menyimpan unit mesin');
+                    }
                   }} style={{background:'#0b5ed7',border:'none',borderRadius:'7px',padding:'9px 20px',color:'#fff',fontSize:'12px',fontWeight:700,cursor:'pointer'}}>💾 Simpan</button>
                 </div>
               </div>
@@ -5561,7 +5823,7 @@ export default function AdminPage() {
                       <button key={j.val} type="button" onClick={()=>{if(editMesin)setEditMesin((p:any)=>({...p,jenis:j.val}));else setFormMesin(f=>({...f,jenis:j.val}));}} style={{flex:1,padding:'8px',borderRadius:'8px',border:`1px solid ${(editMesin?editMesin.jenis:formMesin.jenis)===j.val?(j.val==='molding'?'rgba(67,56,202,0.5)':'rgba(15,118,110,0.5)'):'#d9dee5'}`,background:(editMesin?editMesin.jenis:formMesin.jenis)===j.val?(j.val==='molding'?'rgba(67,56,202,0.15)':'rgba(15,118,110,0.15)'):'#f8f9fb',color:(editMesin?editMesin.jenis:formMesin.jenis)===j.val?(j.val==='molding'?'#4338ca':'#0f766e'):'#5b6b80',fontSize:'12px',fontWeight:700,cursor:'pointer'}}>{j.label}</button>
                     ))}
                   </div>
-                  <div><label style={G.lbl}>Nama Mesin *</label><input style={G.inp} value={editMesin?editMesin.nama:formMesin.nama} onChange={e=>editMesin?setEditMesin((p:any)=>({...p,nama:e.target.value})):setFormMesin(f=>({...f,nama:e.target.value}))} placeholder="TAMPON 13, CMYK 3..."/></div>
+                  <div><label style={G.lbl}>Nama Mesin *</label><input style={G.inp} value={editMesin?editMesin.nama:formMesin.nama} onChange={e=>editMesin?setEditMesin((p:any)=>({...p,nama:e.target.value})):setFormMesin(f=>({...f,nama:e.target.value}))} placeholder="Nama mesin"/></div>
                   <div style={{display:'grid',gridTemplateColumns:'80px 1fr',gap:'10px'}}>
                     <div><label style={G.lbl}>Emoji</label><input style={{...G.inp,textAlign:'center',fontSize:'20px'}} value={editMesin?editMesin.emoji:formMesin.emoji} onChange={e=>editMesin?setEditMesin((p:any)=>({...p,emoji:e.target.value})):setFormMesin(f=>({...f,emoji:e.target.value}))}/></div>
                     <div><label style={G.lbl}>Keterangan</label><input style={G.inp} value={editMesin?editMesin.keterangan:formMesin.keterangan} onChange={e=>editMesin?setEditMesin((p:any)=>({...p,keterangan:e.target.value})):setFormMesin(f=>({...f,keterangan:e.target.value}))} placeholder="Deskripsi singkat..."/></div>
@@ -5584,25 +5846,28 @@ export default function AdminPage() {
                 </div>
                 <div style={{display:'flex',gap:'8px',justifyContent:'flex-end'}}>
                   <button onClick={()=>{setShowTambahMesin(false);setEditMesin(null);}} style={{background:'#f8f9fb',border:'1px solid #e6eaf0',borderRadius:'7px',padding:'9px 20px',color:'#5b6b80',fontSize:'12px',fontWeight:700,cursor:'pointer'}}>Batal</button>
-                  <button onClick={()=>{
+                  <button onClick={async()=>{
                     const d=editMesin?{...editMesin}:{...formMesin};
                     if(!d.nama?.trim())return showMsg('err','Nama mesin wajib!');
-                    const entry={nama:d.nama,emoji:d.emoji||'⚙️',color:d.color||'#0b5ed7',jenis:d.jenis,tl:d.tl,keterangan:d.keterangan};
-                    if(editMesin){
-                      const idx=editMesin._idx;
-                      if(editMesin._jenis==='molding'){
-                        setMesinMoldingData(p=>{const n=p.map((m,i)=>i===idx?entry:m);try{localStorage.setItem('mcc_mesinMolding',JSON.stringify(n));}catch{}return n;});
-                      }else{
-                        setMesinNonMoldingData(p=>{const n=p.map((m,i)=>i===idx?entry:m);try{localStorage.setItem('mcc_mesinNonMolding',JSON.stringify(n));}catch{}return n;});
-                      }
-                    }else{
-                      if(d.jenis==='molding'){
-                        setMesinMoldingData(p=>{const n=[...p,entry];try{localStorage.setItem('mcc_mesinMolding',JSON.stringify(n));}catch{}return n;});
-                      }else{
-                        setMesinNonMoldingData(p=>{const n=[...p,entry];try{localStorage.setItem('mcc_mesinNonMolding',JSON.stringify(n));}catch{}return n;});
-                      }
+                    try{
+                      const result=await fetch('/api/mesin',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({
+                        aksi:'jenis_simpan',
+                        id:editMesin?.id,
+                        area:d.jenis==='molding'?'Molding':'Non-molding',
+                        nama:d.nama.trim(),
+                        emoji:d.emoji||'⚙️',
+                        warna:d.color||'#0b5ed7',
+                        leader_nama:d.tl||'',
+                        keterangan:d.keterangan||'',
+                        is_active:true,
+                      })}).then(r=>r.json());
+                      if(!result.success){showMsg('err',result.error||'Gagal menyimpan mesin');return;}
+                      showMsg('ok',result.message||`${d.nama} disimpan`);
+                      await muatMasterMesin();
+                    }catch{
+                      showMsg('err','Gagal menghubungi server saat menyimpan mesin');
+                      return;
                     }
-                    showMsg('ok',`✅ ${d.nama} ${editMesin?'diupdate':'ditambahkan'}!`);
                     setShowTambahMesin(false);setEditMesin(null);
                   }} style={{background:'#0b5ed7',border:'none',borderRadius:'7px',padding:'9px 20px',color:'#fff',fontSize:'12px',fontWeight:700,cursor:'pointer'}}>💾 Simpan</button>
                 </div>
@@ -5673,53 +5938,21 @@ export default function AdminPage() {
           </div>
 
           {(()=>{
-            const mesinStruktur2: Record<string,{jenis:'molding'|'nonmolding',emoji:string,color:string,subMesin:string[],kategori:string[]}> = {
-              'Soother B2':{jenis:'molding',emoji:'🧸',color:'#0b5ed7',subMesin:[],kategori:['Molding','Machine']},
-              'LSR':{jenis:'molding',emoji:'💧',color:'#1e7e34',subMesin:[],kategori:['Mold LSR','Machine']},
-              'Aoki':{jenis:'molding',emoji:'💨',color:'#8a5a00',subMesin:[],kategori:['AOKI','Machine']},
-              'Haitian 1K':{jenis:'molding',emoji:'🏭',color:'#6d28d9',subMesin:[],kategori:['Molding','Machine']},
-              'Haitian 2K':{jenis:'molding',emoji:'🏭',color:'#6d28d9',subMesin:[],kategori:['Molding','Machine']},
-              'Maintenance Mold':{jenis:'molding',emoji:'🔩',color:'#1e7e34',subMesin:[],kategori:['Mold','Machine']},
-              'Maintenance Machine':{jenis:'molding',emoji:'⚙️',color:'#8a5a00',subMesin:[],kategori:['Machine']},
-              'Feeder':{jenis:'molding',emoji:'📦',color:'#0b5ed7',subMesin:[],kategori:['Machine']},
-              'CMYK':{jenis:'nonmolding',emoji:'🖨️',color:'#c2410c',subMesin:['CMYK 1','CMYK 2'],kategori:['Barcode','Machine']},
-              'GAIYA':{jenis:'nonmolding',emoji:'🤖',color:'#0e7490',subMesin:['GAIYA MANUAL 1','GAIYA MANUAL 2','GAIYA AUTO'],kategori:['Gaia Auto','Machine']},
-              'HAIRROBOTIC':{jenis:'nonmolding',emoji:'🦾',color:'#6d28d9',subMesin:[],kategori:['Fartech','Machine']},
-              'MOTOR CABLE':{jenis:'nonmolding',emoji:'🔌',color:'#4d7c0f',subMesin:[],kategori:['Machine']},
-              'AGV SEER':{jenis:'nonmolding',emoji:'🚗',color:'#5b6b80',subMesin:[],kategori:['Machine']},
-              'Assembly Soother':{jenis:'nonmolding',emoji:'🧸',color:'#c2410c',subMesin:['Semi Auto Assembly Soother 1 (Lambert)','Semi Auto Assembly Soother 2 (Fartech)','Semi Auto Assembly Soother 3 (Fartech)','Semi Auto Assembly Soother 4 (Fartech)','Full Auto Assembly Soother (Lambert)'],kategori:['Lambert','Fartech']},
-              'Slitting':{jenis:'nonmolding',emoji:'✂️',color:'#0f766e',subMesin:['External Siliting 1','External Siliting 2','External Siliting 3','External Siliting 4','External Siliting 5'],kategori:['Slitting']},
-              'TAMPON':{jenis:'nonmolding',emoji:'🖱️',color:'#6d28d9',subMesin:['TAMPON 1','TAMPON 2','TAMPON 3','TAMPON 4','TAMPON 5','TAMPON 6','TAMPON 7','TAMPON 8','TAMPON 9','TAMPON 10','TAMPON 11','TAMPON 12'],kategori:['Tampon Printing']},
-              'Batch/Flow':{jenis:'nonmolding',emoji:'🔧',color:'#0b5ed7',subMesin:['Batch Down','Flowthrough'],kategori:['Machine']},
-              'MLP Robot':{jenis:'nonmolding',emoji:'🦾',color:'#6d28d9',subMesin:['MLP Robot 1','MLP Robot 2','MLP Robot 3','MLP Robot 4','MLP Robot 5','MLP Robot 6','MLP Robot 7','MLP Robot 8'],kategori:['Machine']},
-              'Seer Carry AGV':{jenis:'nonmolding',emoji:'🚗',color:'#5b6b80',subMesin:['Seer Carry AGV 1','Seer Carry AGV 2','Seer Carry AGV 3','Seer Carry AGV 4','Seer Carry AGV 5','Seer Carry AGV 6','Seer Carry AGV 7','Seer Carry AGV 8','Seer Carry AGV 9'],kategori:['Machine']},
-              'Conveyor':{jenis:'nonmolding',emoji:'📦',color:'#0b5ed7',subMesin:['Conveyor 1','Conveyor 2','Conveyor 3'],kategori:['Machine']},
-              'Cable Car':{jenis:'nonmolding',emoji:'🚡',color:'#8a5a00',subMesin:[],kategori:['Machine']},
-              'Panel Conveyor Hairou':{jenis:'nonmolding',emoji:'🖥️',color:'#6d28d9',subMesin:[],kategori:['Machine']},
-            };
+            const mesinStruktur2:Record<string,{id:number;jenis:'molding'|'nonmolding';emoji:string;color:string;subMesin:string[];kategori:string[]}>=Object.fromEntries(
+              mesinJenisList.map((mesin:any)=>[mesin.nama,{
+                id:mesin.id,
+                jenis:mesin.area==='Molding'?'molding':'nonmolding',
+                emoji:mesin.emoji||'⚙️',
+                color:mesin.warna||'#0b5ed7',
+                subMesin:mesinUnitList.filter((unit:any)=>Number(unit.jenis_id)===Number(mesin.id)).map((unit:any)=>`${mesin.nama} ${unit.nomor_unit}`),
+                kategori:[],
+              }])
+            );
             const getPartsForMesin2 = (mk:string) => {
               const info=mesinStruktur2[mk]; if(!info) return [];
-              // Match by mesin field first (most accurate)
-              // For machines with subMesin, check if part's mesin matches any subMesin
-              // For machines without subMesin, check if mesin matches the machine group
-              const baseMk = mk.toLowerCase();
               return partsList.filter((p:any)=>{
-                if(!p.mesin && !p.kategori) return false;
-                const pm = (p.mesin||'').toLowerCase();
-                // Check subMesin match
-                if(info.subMesin.length>0){
-                  const matchesSub = info.subMesin.some(sm=>{
-                    const smBase = sm.toLowerCase().replace(/\s*\d+$/,'').replace(/\s*\(.*\)$/,'').trim();
-                    return pm===sm.toLowerCase() || pm.includes(smBase) || pm===smBase;
-                  });
-                  if(matchesSub) return true;
-                }
-                // Check direct mesin match
-                const mkBase = baseMk.replace(/\s*\d+$/,'').trim();
-                if(pm && (pm===baseMk || pm.includes(baseMk) || pm===mkBase || pm.includes(mkBase))) return true;
-                // Fallback to kategori ONLY for molding machines (not Machine category)
-                if(info.jenis==='molding' && p.kategori && info.kategori.some(k=>p.kategori===k && k!=='Machine')) return true;
-                return false;
+                const namaPartMesin=String(p.mesin||'').toLowerCase();
+                return Number(p.mesin_jenis_id)===Number(info.id)||namaPartMesin.includes(mk.toLowerCase())||info.subMesin.some(sm=>namaPartMesin.includes(sm.toLowerCase()));
               });
             };
 
@@ -5757,7 +5990,7 @@ export default function AdminPage() {
             // LEVEL 1 - Pilih Jenis
             if(catalogJenis==='semua') return(
               <div style={{display:'grid',gridTemplateColumns:'1fr 1fr',gap:'16px'}}>
-                {[{jenis:'molding' as const,label:'Molding',emoji:'🏭',color:'#4338ca',bg:'rgba(67,56,202,0.12)',border:'rgba(67,56,202,0.25)',count:partsList.filter(p=>{const nmList=['CMYK','GAIYA','TAMPON','HAIRROBOTIC','MOTOR CABLE','AGV SEER','Batch Down','Flowthrough','External Siliting','Semi Auto','Full Auto','MLP Robot','Seer Carry AGV','Conveyor','Cable Car','Panel Conveyor'];return!(p.mesin&&nmList.some(m=>p.mesin.toLowerCase().includes(m.toLowerCase())));}).length},{jenis:'nonmolding' as const,label:'Non - Molding',emoji:'⚙️',color:'#0f766e',bg:'rgba(15,118,110,0.12)',border:'rgba(15,118,110,0.25)',count:partsList.filter(p=>{const nmList=['CMYK','GAIYA','TAMPON','HAIRROBOTIC','MOTOR CABLE','AGV SEER','Batch Down','Flowthrough','External Siliting','Semi Auto','Full Auto','MLP Robot','Seer Carry AGV','Conveyor','Cable Car','Panel Conveyor'];return !!(p.mesin&&nmList.some(m=>p.mesin.toLowerCase().includes(m.toLowerCase())));}).length}].map(opt=>(
+                {[{jenis:'molding' as const,label:'Molding',emoji:'🏭',color:'#4338ca',bg:'rgba(67,56,202,0.12)',border:'rgba(67,56,202,0.25)',count:partsList.filter(p=>!isNonMoldingPart(p)).length},{jenis:'nonmolding' as const,label:'Non - Molding',emoji:'⚙️',color:'#0f766e',bg:'rgba(15,118,110,0.12)',border:'rgba(15,118,110,0.25)',count:partsList.filter(p=>isNonMoldingPart(p)).length}].map(opt=>(
                   <div key={opt.jenis} onClick={()=>setCatalogJenis(opt.jenis)} style={{...G.card,padding:'40px 36px',cursor:'pointer',border:`1px solid ${opt.border}`,background:`linear-gradient(135deg,${opt.bg},transparent)`,transition:'all 0.25s',minHeight:'220px',display:'flex',alignItems:'center'}}
                     onMouseEnter={e=>{e.currentTarget.style.transform='none';e.currentTarget.style.boxShadow=`0 20px 60px ${opt.color}30`;e.currentTarget.style.borderColor=opt.color;}}
                     onMouseLeave={e=>{e.currentTarget.style.transform='translateY(0)';e.currentTarget.style.boxShadow='none';e.currentTarget.style.borderColor=opt.border;}}>
@@ -5772,11 +6005,11 @@ export default function AdminPage() {
                             <div style={{fontSize:'9px',color:'#5b6b80',textTransform:'uppercase',letterSpacing:'0.5px'}}>Total Part</div>
                           </div>
                           <div style={{background:'rgba(198,40,40,0.1)',border:'1px solid rgba(198,40,40,0.2)',borderRadius:'8px',padding:'6px 14px'}}>
-                            <div style={{fontSize:'18px',fontWeight:700,color:'#c62828'}}>{partsList.filter(p=>{const nmList=['CMYK','GAIYA','TAMPON','HAIRROBOTIC','MOTOR CABLE','AGV SEER','Batch Down','Flowthrough','External Siliting','Semi Auto','Full Auto','MLP Robot','Seer Carry AGV','Conveyor','Cable Car','Panel Conveyor'];const isNM=p.mesin&&nmList.some(m=>p.mesin.toLowerCase().includes(m.toLowerCase()));return opt.jenis==='molding'?!isNM:!!isNM;}).filter(p=>p.stok_saat_ini<=p.reorder_point).length}</div>
+                            <div style={{fontSize:'18px',fontWeight:700,color:'#c62828'}}>{partsList.filter(p=>isNonMoldingPart(p)===(opt.jenis==='nonmolding')&&p.stok_saat_ini<=p.reorder_point).length}</div>
                             <div style={{fontSize:'9px',color:'#5b6b80',textTransform:'uppercase',letterSpacing:'0.5px'}}>Low Stock</div>
                           </div>
                           <div style={{background:'rgba(30,126,52,0.1)',border:'1px solid rgba(30,126,52,0.2)',borderRadius:'8px',padding:'6px 14px'}}>
-                            <div style={{fontSize:'18px',fontWeight:700,color:'#1e7e34'}}>{partsList.filter(p=>{const nmList=['CMYK','GAIYA','TAMPON','HAIRROBOTIC','MOTOR CABLE','AGV SEER','Batch Down','Flowthrough','External Siliting','Semi Auto','Full Auto','MLP Robot','Seer Carry AGV','Conveyor','Cable Car','Panel Conveyor'];const isNM=p.mesin&&nmList.some(m=>p.mesin.toLowerCase().includes(m.toLowerCase()));return opt.jenis==='molding'?!isNM:!!isNM;}).filter(p=>p.stok_saat_ini>p.reorder_point).length}</div>
+                            <div style={{fontSize:'18px',fontWeight:700,color:'#1e7e34'}}>{partsList.filter(p=>isNonMoldingPart(p)===(opt.jenis==='nonmolding')&&p.stok_saat_ini>p.reorder_point).length}</div>
                             <div style={{fontSize:'9px',color:'#5b6b80',textTransform:'uppercase',letterSpacing:'0.5px'}}>Stok Aman</div>
                           </div>
                         </div>
@@ -5790,24 +6023,11 @@ export default function AdminPage() {
 
             // LEVEL 2 - Pilih Mesin
             // For non-molding: use mesinNonMoldingData (same as Kelola Mesin) grouped by prefix
-            const getGroupKeyC = (nama:string) => {
-              if(nama.startsWith('TAMPON')) return 'TAMPON';
-              if(nama.startsWith('CMYK')) return 'CMYK';
-              if(nama.startsWith('GAIYA')) return 'GAIYA';
-              if(nama.startsWith('External Siliting')) return 'External Siliting';
-              if(nama.startsWith('Semi Auto Assembly')) return 'Semi Auto Assembly Soother';
-              if(nama.startsWith('Full Auto Assembly')) return 'Full Auto Assembly Soother';
-              if(nama.startsWith('MLP Robot')) return 'MLP Robot';
-              if(nama.startsWith('Seer Carry AGV')) return 'Seer Carry AGV';
-              if(nama.startsWith('Conveyor')) return 'Conveyor';
-              return nama;
-            };
-            const nmGroupsC = mesinNonMoldingData.reduce((acc:any, m) => {
-              const key = getGroupKeyC(m.nama);
-              if(!acc[key]) acc[key] = {key, emoji:m.emoji, color:m.color, tl:m.tl, items:[], jenis:'nonmolding'};
-              acc[key].items.push(m);
+            const nmGroupsC = mesinNonMoldingData.reduce((acc:any,mesin:any)=>{
+              const units=mesinUnitList.filter((unit:any)=>Number(unit.jenis_id)===Number(mesin.id));
+              acc[mesin.nama]={key:mesin.nama,emoji:mesin.emoji,color:mesin.color,items:units,jenis:'nonmolding'};
               return acc;
-            }, {} as any);
+            },{} as any);
             const catMoldingList2 = Object.keys(mesinStruktur2).filter(k=>mesinStruktur2[k].jenis==='molding');
             
             if(!catalogDrillMesin) return(
@@ -5835,7 +6055,7 @@ export default function AdminPage() {
                     : Object.values(nmGroupsC).map((grp:any,gi:number)=>{
                         const mParts=getPartsForMesin2(grp.key);
                         const low=mParts.filter((p:any)=>p.stok_saat_ini<=p.reorder_point).length;
-                        const isGroup=grp.items.length>1;
+                        const isGroup=grp.items.length>0;
                         return(
                           <div key={grp.key} onClick={()=>setCatalogDrillMesin(grp.key)} style={{...G.card,padding:'18px',cursor:'pointer',border:`1px solid ${grp.color}33`,transition:'all 0.25s',animation:'cardPop 0.4s ease both',animationDelay:`${gi*40}ms`,textAlign:'center'}}
                             onMouseEnter={e=>{e.currentTarget.style.transform='none';e.currentTarget.style.boxShadow=`0 12px 40px ${grp.color}25`;e.currentTarget.style.borderColor=grp.color;}}
@@ -5879,7 +6099,7 @@ export default function AdminPage() {
             <div style={{...G.card,padding:'24px'}}>
               <div style={{fontSize:'15px',fontWeight:700,color:'#13294b',marginBottom:'16px'}}>Input barang masuk</div>
               <div style={{display:'flex',flexDirection:'column',gap:'12px'}}>
-                <PilihPartIn parts={partsMaster||partsList} nilai={formPartIn.spare_part_id} onPilih={p=>setFormPartIn(f=>({...f,spare_part_id:p?String(p.id):'',nama_part:p?String(p.nama_part||''):'',kode_12nc:p?String(p.kode_12nc||''):'',brand:''}))} onKeMaster={()=>setActivePage('parts')}/>
+                <PilihPartMaster parts={partsMaster?.length?partsMaster:partsList} nilai={formPartIn.spare_part_id} onPilih={p=>{const merk=String(p?.merk||'').split(',').map(x=>x.trim()).filter(Boolean);setFormPartIn(f=>({...f,spare_part_id:p?String(p.id):'',nama_part:p?String(p.nama_part||''):'',kode_12nc:p?String(p.kode_12nc||''):'',brand:merk.length===1?merk[0]:''}));}} onKeMaster={()=>setActivePage('parts')}/>
                 <div style={{display:'grid',gridTemplateColumns:'1fr 1fr',gap:'10px'}}>
                   <div><label style={G.lbl}>Jumlah masuk *</label><input type="number" min={1} style={G.inp} value={formPartIn.jumlah} onChange={e=>setFormPartIn(f=>({...f,jumlah:e.target.value}))} placeholder="0"/></div>
                   <div><label style={G.lbl}>Kondisi</label><select style={{...G.inp,cursor:'pointer'}} value={formPartIn.kondisi} onChange={e=>setFormPartIn(f=>({...f,kondisi:e.target.value}))}><option>Baik</option><option>Ada selisih jumlah</option><option>Barang rusak</option></select></div>
@@ -5975,30 +6195,53 @@ export default function AdminPage() {
               </div>
             ))}
           </div>
-          <div style={{display:'grid',gridTemplateColumns:'1fr 1fr',gap:'20px',alignItems:'start'}}>
-            <div style={{...G.card,padding:'24px'}}>
-              <div style={{fontSize:'13px',fontWeight:700,color:'#13294b',marginBottom:'6px'}}>✍️ Input Manual Part OUT</div>
-              <div style={{fontSize:'12px',color:'var(--mcc-text-muted)',marginBottom:'14px'}}>Untuk mengurangi stok di luar request teknisi, mis. koreksi salah input Part In. Alasan wajib diisi dan tercatat di kartu stok. Barang yang dikembalikan ke supplier pakai menu Return.</div>
-              <div style={{display:'flex',flexDirection:'column',gap:'12px'}}>
-                <div><label style={G.lbl}>Nama Spare Part *</label>
-                  <input list="po-part-list" style={G.inp} value={partOutText} placeholder="Ketik nama part atau kode 12NC"
-                    onChange={e=>{const t=e.target.value;setPartOutText(t);const low=t.trim().toLowerCase();let p=partsList.find(x=>partLabel(x).toLowerCase()===low);if(!p){const sama=partsList.filter(x=>String(x.nama_part||'').trim().toLowerCase()===low);if(sama.length===1)p=sama[0];}setFormPartOut(f=>({...f,spare_part_nama:p?p.nama_part:t.trim(),spare_part_id:p?.id||''}));}}/>
-                  <datalist id="po-part-list">{partsList.map(p=><option key={p.id} value={partLabel(p)}>{`Stok: ${p.stok_saat_ini??0}`}</option>)}</datalist>
-                  {(()=>{const sp=formPartOut.spare_part_id?partsList.find(x=>String(x.id)===String(formPartOut.spare_part_id)):null;
-                    if(sp)return <div style={{fontSize:'11px',color:(parseInt(formPartOut.jumlah)||0)>(Number(sp.stok_saat_ini)||0)?'#c62828':'var(--mcc-blue)',marginTop:'5px'}}>Stok {sp.stok_saat_ini??0} · Rak {sp.nomor_bin||'-'}{(parseInt(formPartOut.jumlah)||0)>(Number(sp.stok_saat_ini)||0)?' · jumlah melebihi stok':''}</div>;
-                    if(partOutText.trim())return <div style={{fontSize:'11px',color:'#8a5a00',marginTop:'5px'}}>Pilih dari daftar yang muncul.</div>;
-                    return null;})()}
+          {requestsAwaitingReturn.length>0&&<div style={{...G.card,padding:'20px',marginBottom:'20px',border:'1px solid rgba(198,40,40,0.2)'}}>
+            <div style={{fontSize:'13px',fontWeight:700,color:'#8b1e1e',marginBottom:'12px'}}>↩️ Barang ditolak teknisi — konfirmasi saat sudah kembali ke Store</div>
+            {requestsAwaitingReturn.map((r:StoreRequestBarcode)=>(
+              <div key={`return-${r.id}`} style={{display:'flex',alignItems:'center',justifyContent:'space-between',gap:'12px',padding:'10px 14px',background:'rgba(198,40,40,0.06)',borderRadius:'8px',marginBottom:'8px',border:'1px solid rgba(198,40,40,0.12)'}}>
+                <div>
+                  <div style={{fontSize:'12px',fontWeight:600,color:'#13294b'}}>{r.teknisi_nama} — <span style={{color:'#8b1e1e'}}>{r.part_nama}</span></div>
+                  <div style={{fontSize:'10px',color:'#5b6b80',marginTop:'3px'}}>Diserahkan {r.jumlah_disiapkan} pcs · sudah kembali {r.jumlah_dikembalikan||0} · belum kembali {r.jumlah_belum_kembali}</div>
+                  {r.alasan_tolak&&<div style={{fontSize:'10px',color:'#8b1e1e',marginTop:'3px'}}>{r.alasan_tolak}</div>}
                 </div>
-                <div style={{display:'grid',gridTemplateColumns:'1fr 1fr',gap:'10px'}}><div><label style={G.lbl}>Jumlah *</label><input type="number" style={G.inp} value={formPartOut.jumlah} onChange={e=>setFormPartOut(f=>({...f,jumlah:e.target.value}))} placeholder="0"/></div><div><label style={G.lbl}>No. Work Order</label><input style={G.inp} value={formPartOut.nomor_wo} onChange={e=>setFormPartOut(f=>({...f,nomor_wo:e.target.value}))} placeholder="WO-2026-0123"/></div></div>
-                <div><label style={G.lbl}>Mesin / Area</label><input style={G.inp} value={formPartOut.mesin_area} onChange={e=>setFormPartOut(f=>({...f,mesin_area:e.target.value}))} placeholder="Injection #3"/></div>
-                <div><label style={G.lbl}>Jenis pengeluaran *</label><select style={{...G.inp,cursor:'pointer'}} value={formPartOut.jenis} onChange={e=>setFormPartOut(f=>({...f,jenis:e.target.value}))}>{['Koreksi salah input','Dipakai tanpa request','Rusak / tidak layak pakai di Store','Lainnya'].map(j=><option key={j}>{j}</option>)}</select></div>
-                <div><label style={G.lbl}>Alasan / keterangan *</label><textarea style={{...G.inp,height:'60px',resize:'none' as const}} value={formPartOut.keterangan} onChange={e=>setFormPartOut(f=>({...f,keterangan:e.target.value}))} placeholder="mis. Part In POWER SUPPLY tanggal 13/10 terinput dua kali"/></div>
+                <button onClick={()=>openRequestReturn(r)} style={{background:'rgba(30,126,52,0.12)',border:'1px solid rgba(30,126,52,0.25)',borderRadius:'6px',padding:'7px 12px',color:'#1e7e34',fontSize:'11px',fontWeight:700,cursor:'pointer',whiteSpace:'nowrap'}}>📷 Scan & terima kembali</button>
               </div>
-              <div style={{display:'flex',gap:'8px',justifyContent:'flex-end',marginTop:'16px'}}>
-                <button onClick={handleSavePartOut} disabled={loadingPartOut} style={{background:'#0b5ed7',border:'none',borderRadius:'7px',padding:'9px 18px',color:'#fff',fontSize:'12px',fontWeight:700,cursor:'pointer',opacity:loadingPartOut?0.7:1}}>{loadingPartOut?'Menyimpan...':'📤 Konfirmasi Part OUT'}</button>
-              </div>
+            ))}
+          </div>}
+          {loginRole==='admin'&&partOutManualStage==='hidden'&&<button type="button" onClick={bukaVerifikasiPartOut} style={{...G.card,width:'100%',padding:'14px 18px',marginBottom:'16px',textAlign:'left',color:'#8a5a00',fontWeight:700,cursor:'pointer'}}>🔒 Buka Input Manual Part OUT — khusus Admin, perlu verifikasi password</button>}
+          {loginRole==='admin'&&partOutManualStage==='unlock'&&<div style={{...G.card,padding:'20px',marginBottom:'16px',maxWidth:'560px'}}>
+            <div style={{fontSize:'14px',fontWeight:700,color:'#8a5a00',marginBottom:'6px'}}>Verifikasi Admin</div>
+            <div style={{fontSize:'12px',color:'var(--mcc-text-muted)',marginBottom:'12px'}}>Masukkan ulang password akun admin {loginNama} untuk membuka input manual yang dapat mengurangi stok.</div>
+            <input type="password" autoComplete="current-password" style={G.inp} value={partOutAdminPassword} onChange={e=>{setPartOutAdminPassword(e.target.value);setPartOutUnlockError('');}} onKeyDown={e=>{if(e.key==='Enter'){e.preventDefault();void verifikasiPartOutAdmin();}}} placeholder="Password admin"/>
+            {partOutUnlockError&&<div role="alert" style={{fontSize:'12px',color:'#c62828',marginTop:'8px'}}>{partOutUnlockError}</div>}
+            <div style={{display:'flex',justifyContent:'flex-end',gap:'8px',marginTop:'12px'}}>
+              <button type="button" className="mcc-btn-secondary" onClick={tutupPartOutManual}>Batal</button>
+              <button type="button" className="mcc-btn-primary" onClick={()=>void verifikasiPartOutAdmin()} disabled={partOutUnlocking}>{partOutUnlocking?'Memverifikasi...':'Verifikasi & buka'}</button>
             </div>
-            <div style={{...G.card,padding:'20px'}}>
+          </div>}
+          {loginRole==='admin'&&partOutManualStage==='form'&&<div style={{...G.card,padding:'20px',marginBottom:'16px',border:'1px solid rgba(198,40,40,0.28)'}}>
+            <div style={{display:'flex',alignItems:'center',gap:'12px',marginBottom:'6px'}}>
+              <div style={{fontSize:'14px',fontWeight:700,color:'#8b1e1e',flex:1}}>Input Manual Part OUT — akses Admin</div>
+              <button type="button" className="mcc-btn-secondary" onClick={tutupPartOutManual}>Kunci / tutup</button>
+            </div>
+            <div style={{fontSize:'12px',color:'var(--mcc-text-muted)',marginBottom:'14px'}}>Pilih part secara manual atau scan barcode, isi detail, lalu simpan untuk mengurangi stok. Password admin diverifikasi kembali saat disimpan.</div>
+            <div style={{display:'grid',gridTemplateColumns:'1fr 1fr',gap:'12px'}}>
+              <div style={{gridColumn:'1/-1'}}>
+                <PilihPartMaster parts={partsMaster?.length?partsMaster:partsList} nilai={partOutSelected?String(partOutSelected.id):''} onPilih={p=>setPartOutSelected(p)} onKeMaster={()=>setActivePage('parts')}/>
+              </div>
+              <div><label style={G.lbl}>Jumlah *</label><input type="number" min={1} step={1} style={G.inp} value={formPartOut.jumlah} onChange={e=>setFormPartOut(f=>({...f,jumlah:e.target.value}))} placeholder="0"/></div>
+              <div><label style={G.lbl}>No. Work Order</label><input style={G.inp} value={formPartOut.nomor_wo} onChange={e=>setFormPartOut(f=>({...f,nomor_wo:e.target.value}))} placeholder="WO-2026-0123"/></div>
+              <div><label style={G.lbl}>Mesin / Area</label><input style={G.inp} value={formPartOut.mesin_area} onChange={e=>setFormPartOut(f=>({...f,mesin_area:e.target.value}))} placeholder="Injection #3"/></div>
+              <div><label style={G.lbl}>Jenis pengeluaran *</label><select style={{...G.inp,cursor:'pointer'}} value={formPartOut.jenis} onChange={e=>setFormPartOut(f=>({...f,jenis:e.target.value}))}>{['Kebutuhan teknisi','Koreksi salah input','Tidak layak pakai','Lainnya'].map(j=><option key={j}>{j}</option>)}</select></div>
+              <div style={{gridColumn:'1/-1'}}><label style={G.lbl}>Alasan / keterangan *</label><textarea style={{...G.inp,height:'60px',resize:'none' as const}} value={formPartOut.keterangan} onChange={e=>setFormPartOut(f=>({...f,keterangan:e.target.value}))} placeholder="Jelaskan alasan pengeluaran part"/></div>
+            </div>
+            <div style={{display:'flex',justifyContent:'flex-end',marginTop:'14px'}}>
+              <button type="button" className="mcc-btn-primary" disabled={!partOutSelected||partOutSubmitting} onClick={()=>partOutSelected&&void handleSavePartOut(partOutSelected)} style={{opacity:!partOutSelected||partOutSubmitting?0.65:1}}>
+                {partOutSubmitting?'Menyimpan...':'Simpan Part OUT'}
+              </button>
+            </div>
+          </div>}
+          <div style={{...G.card,padding:'20px'}}>
               <div style={{fontSize:'13px',fontWeight:700,color:'#13294b',marginBottom:'14px'}}>📋 Riwayat Part OUT</div>
               {historyPartOut.length===0?<div style={{textAlign:'center',padding:'20px',color:'#8a97a8',fontSize:'12px'}}>Belum ada data</div>
               :historyPartOut.slice(0,8).map((r:any)=>(
@@ -6008,7 +6251,6 @@ export default function AdminPage() {
                   <div style={{fontSize:'9px',color:'#8a97a8',marginTop:'2px'}}>{tglDb(r.tanggal_keluar).toLocaleString('id-ID')}</div>
                 </div>
               ))}
-            </div>
           </div>
         </div>
       )}
@@ -6034,14 +6276,12 @@ export default function AdminPage() {
           </div>
           {(()=>{
             // ===== Alert stok rendah, dikelompokkan: Area -> Mesin -> Part =====
-            // Level "nomor unit" ditambahkan setelah tabel Mesin di database terisi.
-            const nmList=['CMYK','GAIYA','TAMPON','HAIRROBOTIC','MOTOR CABLE','AGV SEER','Batch Down','Flowthrough','External Siliting','Semi Auto','Full Auto','MLP Robot','Seer Carry AGV','Conveyor','Cable Car','Panel Conveyor'];
             const low=partsList.filter(p=>p.stok_saat_ini<=p.reorder_point);
             if(low.length===0)return null;
-            const areaOf=(p:any)=>!p.mesin?'Belum ada mesin':nmList.some(m=>String(p.mesin).toLowerCase().includes(m.toLowerCase()))?'Non-molding':'Molding';
+            const areaOf=(p:any)=>!p.mesin&&!p.mesin_jenis_id?'General Part':isNonMoldingPart(p)?'Non-molding':'Molding';
             const tree:Record<string,Record<string,any[]>>={};
-            low.forEach((p:any)=>{const a=areaOf(p);const m=p.mesin?String(p.mesin).trim():'Tanpa mesin';(tree[a]??={});(tree[a][m]??=[]).push(p);});
-            const areas=['Molding','Non-molding','Belum ada mesin'].filter(a=>tree[a]);
+            low.forEach((p:any)=>{const a=areaOf(p);const m=p.mesin?String(p.mesin).trim():'General Part';(tree[a]??={});(tree[a][m]??=[]).push(p);});
+            const areas=['Molding','Non-molding','General Part'].filter(a=>tree[a]);
             return (
               <section aria-label="Alert stok rendah" style={{...G.card,marginBottom:'20px',overflow:'hidden'}}>
                 <div style={{padding:'16px 20px',borderBottom:'1px solid #e6eaf0',display:'flex',alignItems:'center',gap:'8px'}}>
@@ -6104,8 +6344,7 @@ export default function AdminPage() {
                   const q=monitoringSearch.trim().toLowerCase();
                   if(q&&![p.nama_part,p.kode_12nc,p.nomor_bin,p.mesin,p.kategori].some(v=>String(v||'').toLowerCase().includes(q)))return false;
                   if(monitoringJenis==='semua')return true;
-                  const nmMesinList=['CMYK','GAIYA','TAMPON','HAIRROBOTIC','MOTOR CABLE','AGV SEER','Batch Down','Flowthrough','External Siliting','Semi Auto','Full Auto','MLP Robot','Seer Carry AGV','Conveyor','Cable Car','Panel Conveyor'];
-                  const isNonMolding=p.mesin&&nmMesinList.some(m=>p.mesin.toLowerCase().includes(m.toLowerCase()));
+                  const isNonMolding=isNonMoldingPart(p);
                   return monitoringJenis==='molding'?!isNonMolding:!!isNonMolding;
                 }).map((p,i)=>{
                   const isLow=p.stok_saat_ini<=p.reorder_point;const isCritical=p.is_critical&&isLow;
@@ -6376,8 +6615,10 @@ export default function AdminPage() {
               <div>
                 <label style={G.lbl}>Mesin Tanggung Jawab</label>
                 <div style={{display:'flex',gap:'8px',marginBottom:'8px'}}>
-                  <input style={{...G.inp,flex:1}} placeholder="Ketik nama mesin..." onKeyDown={e=>{if(e.key==='Enter'){const v=(e.target as HTMLInputElement).value.trim();if(v){setEditLeader((p:any)=>({...p,mesinList:[...p.mesinList,v]}));(e.target as HTMLInputElement).value='';}}} } id="editMesinInput"/>
-                  <button onClick={()=>{const inp=document.getElementById('editMesinInput') as HTMLInputElement;const v=inp?.value.trim();if(v){setEditLeader((p:any)=>({...p,mesinList:[...p.mesinList,v]}));if(inp)inp.value='';}}} style={{background:'rgba(11,94,215,0.15)',border:'1px solid rgba(11,94,215,0.3)',borderRadius:'7px',padding:'8px 14px',color:'#0b5ed7',fontSize:'11px',fontWeight:700,cursor:'pointer',whiteSpace:'nowrap'}}>+ Tambah</button>
+                  <select style={G.inp} value="" onChange={e=>{const nama=e.target.value;if(nama&&!editLeader.mesinList.includes(nama))setEditLeader((p:any)=>({...p,mesinList:[...p.mesinList,nama]}));}}>
+                    <option value="">Pilih mesin dari database...</option>
+                    {mesinJenisList.filter(mesin=>mesin.area===(editLeaderArea==='molding'?'Molding':'Non-molding')).map(mesin=><option key={mesin.id} value={mesin.nama}>{mesin.nama}</option>)}
+                  </select>
                 </div>
                 <div style={{display:'flex',flexWrap:'wrap',gap:'6px',maxHeight:'150px',overflowY:'auto'}}>
                   {(editLeader.mesinList||[]).map((m:string,i:number)=>(
@@ -6392,24 +6633,15 @@ export default function AdminPage() {
 
             <div style={{display:'flex',gap:'8px',justifyContent:'flex-end'}}>
               <button onClick={()=>setEditLeader(null)} style={{background:'#f8f9fb',border:'1px solid #e6eaf0',borderRadius:'7px',padding:'9px 20px',color:'#5b6b80',fontSize:'12px',fontWeight:700,cursor:'pointer'}}>Batal</button>
-              <button onClick={()=>{
+              <button onClick={async()=>{
                 if(!editLeader.nama?.trim())return showMsg('err','Nama wajib diisi!');
                 const origNama=editLeader._originalNama||editLeader.nama;
-                const updated={...editLeader,inisial:autoInisial(editLeader.nama),mesin:[...editLeader.mesinList]};
-                delete updated._originalNama; delete updated.mesinList;
-                if(editLeaderArea==='molding'){
-                  const idx=moldingTLList.findIndex((tl:any)=>tl.nama===origNama);
-                  const newList=idx>=0?moldingTLList.map((tl:any,i:number)=>i===idx?updated:tl):[...moldingTLList,updated];
-                  setMoldingTLList(newList);
-                  try{localStorage.setItem('mcc_moldingTL',JSON.stringify(newList));}catch{}
-                }else{
-                  const idx=(nonMoldingTeknisi as any[]).findIndex((t:any)=>t.nama===origNama);
-                  const newList=idx>=0?(nonMoldingTeknisi as any[]).map((t:any,i:number)=>i===idx?updated:t):[...nonMoldingTeknisi,updated];
-                  setNonMoldingTeknisi(newList as any);
-                  try{localStorage.setItem('mcc_nonMoldingTeknisi',JSON.stringify(newList));}catch{}
+                if(!editLeader.mesinList?.length)return showMsg('err','Pilih minimal satu mesin dari database');
+                const area=editLeaderArea==='molding'?'Molding':'Non-molding';
+                if(await simpanLeaderMesin(area,origNama,editLeader.nama,editLeader.mesinList,editLeader.aksen)){
+                  setEditLeader(null);
+                  showMsg('ok',`✅ ${editLeader.nama} berhasil disimpan`);
                 }
-                setEditLeader(null);
-                showMsg('ok',`✅ ${editLeader.nama} berhasil diupdate!`);
               }} style={{background:'#0b5ed7',border:'none',borderRadius:'7px',padding:'9px 20px',color:'#fff',fontSize:'12px',fontWeight:700,cursor:'pointer'}}>💾 Simpan</button>
             </div>
           </div>
@@ -6439,7 +6671,7 @@ export default function AdminPage() {
               {/* Nama */}
               <div>
                 <label style={G.lbl}>Nama Lengkap *</label>
-                <input style={G.inp} value={formLeader.nama} onChange={e=>setFormLeader(f=>({...f,nama:e.target.value}))} placeholder="Contoh: TL Soother B2 / BUDI SANTOSO"/>
+                <input style={G.inp} value={formLeader.nama} onChange={e=>setFormLeader(f=>({...f,nama:e.target.value}))} placeholder="Nama leader"/>
               </div>
 
               {/* Warna Aksen */}
@@ -6461,8 +6693,10 @@ export default function AdminPage() {
               <div>
                 <label style={G.lbl}>Mesin Tanggung Jawab</label>
                 <div style={{display:'flex',gap:'8px',marginBottom:'8px'}}>
-                  <input style={{...G.inp,flex:1}} value={formLeader.mesinInput} onChange={e=>setFormLeader(f=>({...f,mesinInput:e.target.value}))} placeholder="Ketik nama mesin..." onKeyDown={e=>{if(e.key==='Enter'&&formLeader.mesinInput.trim()){setFormLeader(f=>({...f,mesinList:[...f.mesinList,f.mesinInput.trim()],mesinInput:''}));}}}/>
-                  <button onClick={()=>{if(formLeader.mesinInput.trim())setFormLeader(f=>({...f,mesinList:[...f.mesinList,f.mesinInput.trim()],mesinInput:''}));}} style={{background:'rgba(11,94,215,0.15)',border:'1px solid rgba(11,94,215,0.3)',borderRadius:'7px',padding:'8px 14px',color:'#0b5ed7',fontSize:'11px',fontWeight:700,cursor:'pointer',whiteSpace:'nowrap'}}>+ Tambah</button>
+                  <select style={G.inp} value="" onChange={e=>{const nama=e.target.value;if(nama&&!formLeader.mesinList.includes(nama))setFormLeader(f=>({...f,mesinList:[...f.mesinList,nama]}));}}>
+                    <option value="">Pilih mesin dari database...</option>
+                    {mesinJenisList.filter(mesin=>mesin.area===(formLeader.area==='molding'?'Molding':'Non-molding')).map(mesin=><option key={mesin.id} value={mesin.nama}>{mesin.nama}</option>)}
+                  </select>
                 </div>
                 <div style={{display:'flex',flexWrap:'wrap',gap:'6px'}}>
                   {formLeader.mesinList.map((m,i)=>(
@@ -6478,21 +6712,14 @@ export default function AdminPage() {
 
             <div style={{display:'flex',gap:'8px',justifyContent:'flex-end'}}>
               <button onClick={()=>setShowTambahLeader(false)} style={{background:'#f8f9fb',border:'1px solid #e6eaf0',borderRadius:'7px',padding:'9px 20px',color:'#5b6b80',fontSize:'12px',fontWeight:700,cursor:'pointer'}}>Batal</button>
-              <button onClick={()=>{
+              <button onClick={async()=>{
                 if(!formLeader.nama)return showMsg('err','Nama wajib diisi!');
-                const inisial=autoInisial(formLeader.nama);
-                const newEntry={nama:formLeader.nama.toUpperCase(),inisial,warna:'#ffffff',aksen:formLeader.aksen,emoji:'⚙️',mesin:formLeader.mesinList};
-                if(formLeader.area==='molding'){
-                  const updated=[...moldingTLList,newEntry];
-                  setMoldingTLList(updated);
-                  try{localStorage.setItem('mcc_moldingTL',JSON.stringify(updated));}catch{}
-                }else{
-                  const updated=[...nonMoldingTeknisi,newEntry];
-                  setNonMoldingTeknisi(updated as any);
-                  try{localStorage.setItem('mcc_nonMoldingTeknisi',JSON.stringify(updated));}catch{}
+                if(!formLeader.mesinList.length)return showMsg('err','Pilih minimal satu mesin dari database');
+                const area=formLeader.area==='molding'?'Molding':'Non-molding';
+                if(await simpanLeaderMesin(area,null,formLeader.nama,formLeader.mesinList,formLeader.aksen)){
+                  setShowTambahLeader(false);
+                  showMsg('ok',`✅ Penanggung jawab ${formLeader.nama} berhasil disimpan`);
                 }
-                setShowTambahLeader(false);
-                showMsg('ok',`✅ ${formLeader.nama} berhasil ditambahkan & disimpan!`);
               }} style={{background:'#0b5ed7',border:'none',borderRadius:'7px',padding:'9px 20px',color:'#fff',fontSize:'12px',fontWeight:700,cursor:'pointer'}}>✅ Simpan</button>
             </div>
           </div>

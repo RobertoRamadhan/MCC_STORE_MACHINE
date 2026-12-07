@@ -6,8 +6,8 @@ import { kunciStok, tetapkanStok } from '../_lib/stok';
 /* =====================================================================
    Part Out
    GET  /api/partout            -> riwayat Part Out (200 terbaru)
-   POST /api/partout            -> Part Out manual oleh admin (koreksi stok, dipakai tanpa request, rusak, dll.)
-        { spare_part_id, spare_part_nama?, jumlah, nomor_wo?, mesin_area?, teknisi_id?, keterangan, jenis?, admin_nama? }
+   POST /api/partout            -> Part Out manual oleh admin yang memverifikasi ulang password
+        { spare_part_id, jumlah, nomor_wo?, mesin_area?, keterangan, jenis?, admin_nama, admin_password }
         - Alasan (keterangan) wajib, jumlah tidak boleh melebihi stok.
         - Kalau tidak ada teknisi, transaksi dicatat atas nama admin yang login.
         - Stok dan riwayat disimpan dalam satu transaksi (dulu riwayat tetap tersimpan walau stok tidak berkurang).
@@ -35,32 +35,34 @@ export async function POST(req: NextRequest) {
   let trx: any = null;
   try {
     const b = await req.json();
-    const qty = parseInt(b.jumlah) || 0;
+    const qty = Number(b.jumlah);
     const alasan = String(b.keterangan ?? '').trim();
     const jenis = String(b.jenis ?? '').trim();
-    if (qty <= 0) return NextResponse.json({ success: false, error: 'Jumlah harus lebih dari 0' }, { status: 400 });
+    if (!Number.isSafeInteger(qty) || qty <= 0) return NextResponse.json({ success: false, error: 'Jumlah harus berupa bilangan bulat lebih dari 0' }, { status: 400 });
     if (!alasan) return NextResponse.json({ success: false, error: 'Alasan / keterangan wajib diisi supaya tercatat di kartu stok' }, { status: 400 });
+    const adminNama = String(b.admin_nama ?? '').trim();
+    const adminPassword = String(b.admin_password ?? '');
+    if (!adminNama || !adminPassword) return NextResponse.json({ success: false, error: 'Verifikasi password akun admin wajib diisi untuk Part OUT manual' }, { status: 401 });
+    if (Number(b.teknisi_id)) return NextResponse.json({ success: false, error: 'Part OUT manual hanya dapat dicatat oleh akun admin yang terverifikasi' }, { status: 400 });
+    const partId = Number(b.spare_part_id);
+    if (!Number.isSafeInteger(partId) || partId <= 0) return NextResponse.json({ success: false, error: 'Scan barcode Part ID untuk memilih spare part' }, { status: 400 });
 
     const pool = await sql.connect(getDbConfig());
-    // Cari part: id dulu, baru nama persis
-    let part: any = null;
-    if (Number(b.spare_part_id) > 0) part = (await pool.request().input('id', sql.Int, Number(b.spare_part_id)).query(`SELECT id, nama_part, ISNULL(stok_saat_ini,0) AS stok FROM SpareParts WHERE id=@id`)).recordset[0];
-    if (!part && b.spare_part_nama) part = (await pool.request().input('n', sql.VarChar(200), String(b.spare_part_nama).trim()).query(`SELECT TOP 1 id, nama_part, ISNULL(stok_saat_ini,0) AS stok FROM SpareParts WHERE LTRIM(RTRIM(nama_part))=@n`)).recordset[0];
-    if (!part) return NextResponse.json({ success: false, error: 'Spare part tidak ditemukan. Pilih dari daftar yang muncul saat mengetik.' }, { status: 400 });
+    const admins = (await pool.request()
+      .input('n', sql.VarChar(100), adminNama)
+      .input('p', sql.VarChar(255), adminPassword)
+      .query(`SELECT TOP 2 id, nama FROM Users
+              WHERE LTRIM(RTRIM(nama)) = @n AND password_hash = @p
+                AND role = 'admin' AND ISNULL(is_active,1) = 1`)).recordset;
+    if (admins.length > 1) return NextResponse.json({ success: false, error: 'Akun admin tidak unik. Hubungi administrator.' }, { status: 409 });
+    const admin = admins[0];
+    if (!admin) return NextResponse.json({ success: false, error: 'Password salah atau akun bukan admin aktif.' }, { status: 401 });
 
-    // Pencatat: teknisi kalau dipilih, kalau tidak admin yang login (kolom teknisi_id wajib terisi)
-    let pencatat = Number(b.teknisi_id) || 0;
-    let namaAdmin = String(b.admin_nama ?? '').trim();
-    if (!pencatat) {
-      const rq = pool.request().input('n', sql.VarChar(100), namaAdmin);
-      const u = (await rq.query(`
-        SELECT TOP 1 id, nama FROM Users
-        WHERE role = 'admin' AND ISNULL(is_active,1) = 1
-        ORDER BY CASE WHEN LTRIM(RTRIM(nama)) = @n THEN 0 ELSE 1 END, id`)).recordset[0];
-      if (!u) return NextResponse.json({ success: false, error: 'Tidak ada akun admin aktif untuk mencatat Part Out ini' }, { status: 400 });
-      pencatat = u.id; if (!namaAdmin) namaAdmin = u.nama;
-    }
-    const ket = (`[${jenis || 'Manual'}${!Number(b.teknisi_id) ? ` · oleh ${namaAdmin}` : ''}] ${alasan}`).slice(0, 200);
+    const part = (await pool.request()
+      .input('id', sql.Int, partId)
+      .query(`SELECT id, nama_part, ISNULL(stok_saat_ini,0) AS stok FROM SpareParts WHERE id=@id`)).recordset[0];
+    if (!part) return NextResponse.json({ success: false, error: 'Part ID tidak ditemukan di master data' }, { status: 400 });
+    const ket = (`[${jenis || 'Manual'} · oleh ${admin.nama}] ${alasan}`).slice(0, 200);
 
     trx = new sql.Transaction(pool);
     await trx.begin();
@@ -74,7 +76,7 @@ export async function POST(req: NextRequest) {
       .input('pid', sql.Int, part.id).input('qty', sql.Int, qty)
       .input('wo', sql.VarChar(50), b.nomor_wo ? String(b.nomor_wo).slice(0, 50) : null)
       .input('area', sql.VarChar(100), b.mesin_area ? String(b.mesin_area).slice(0, 100) : null)
-      .input('tid', sql.Int, pencatat).input('ket', sql.VarChar(255), ket)
+      .input('tid', sql.Int, admin.id).input('ket', sql.VarChar(255), ket)
       .query(`INSERT INTO PartOut (spare_part_id, jumlah_keluar, nomor_wo, mesin_area, teknisi_id, keterangan, tanggal_keluar)
               VALUES (@pid, @qty, @wo, @area, @tid, @ket, GETDATE())`);
     // Stok akhir = stok sebelum - jumlah (tepat 1x, walaupun database punya trigger stok)

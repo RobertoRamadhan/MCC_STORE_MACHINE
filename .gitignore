@@ -35,6 +35,18 @@ yarn-error.log*
 !**/.env.example
 env-klien.txt
 
+# local database files and backups
+*.bak
+*.bacpac
+*.mdf
+*.ldf
+*.db
+*.sqlite
+*.sqlite3
+*.dump
+*.sql.gz
+database-backups/
+
 # vercel
 .vercel
 

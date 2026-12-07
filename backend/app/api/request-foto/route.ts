@@ -1,20 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-const sql = require('mssql');
-
-const DEFAULT_DB_CONFIG = {
-  server: process.env.MSSQL_SERVER || 'localhost\\SQLEXPRESS',
-  port: Number(process.env.MSSQL_PORT || 1433),
-  database: process.env.MSSQL_DB || 'MCC_SparePartDB',
-  user: process.env.MSSQL_USER || 'mcc_user',
-  password: process.env.MSSQL_PASSWORD || 'Philips2026!',
-  options: {
-    encrypt: false,
-    trustServerCertificate: true,
-    enableArithAbort: true,
-  },
-};
-
-const getDbConfig = () => ({ ...DEFAULT_DB_CONFIG });
+const { sql, getDbConfig } = require('@/src/config/db.js');
 
 export async function GET(req: NextRequest) {
   try {

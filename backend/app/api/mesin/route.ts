@@ -7,7 +7,7 @@ import { samakanMinStok } from '../_lib/minunit';
    GET  /api/mesin                      -> daftar jenis + unit + jumlah part
    GET  /api/mesin?foto=ID              -> gambar jenis mesin (dipakai di <img src>)
    GET  /api/mesin?parts=ID             -> part milik jenis mesin ID
-   GET  /api/mesin?parts=none           -> part yang belum punya jenis mesin
+   GET  /api/mesin?parts=none           -> General Part (belum punya mesin utama)
    GET  /api/mesin?parts=all            -> semua part aktif (daftar lengkap untuk Part In & web Teknisi)
    GET  /api/mesin?peta=1               -> pasangan id part -> mesin_jenis_id (+ is_consumable) untuk web Teknisi
    GET  /api/mesin?parts=consumable     -> semua consumable part (migrasi 16)
